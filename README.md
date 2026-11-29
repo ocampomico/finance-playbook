@@ -7,8 +7,8 @@ Everything runs in the browser. Data is stored in `localStorage` only; nothing i
 ## Features
 
 - **Paycheck**: take-home pay from salary after federal tax, FICA, California tax and SDI, and deductions. Bonus, RSUs, and ESPP are estimated separately.
-- **Playbook**: progress through a nine-step order of operations, with the next action and a dollar amount.
-- **Budget**: split take-home by percentage (presets or saved custom splits), add line items, see what is left to allocate.
+- **Playbook**: progress through a nine-step order of operations, with the next action and a dollar amount. Export the steps, their status, and amounts as CSV.
+- **Budget**: split take-home by percentage (presets or saved custom splits), add line items, see what is left to allocate. Export line items as CSV.
 - **Payday**: a checklist for each pay date with amounts filled in, a streak, and history.
 - **Projection**: balances by account and age, following the plan versus current allocations.
 - **Data**: JSON export and import, reset, and the tax tables in use.
@@ -26,7 +26,7 @@ Production builds assume the app is served from `/tools/financeplaybook/`. Set `
 
 ## Structure
 
-- `src/engine/`: pure TypeScript calculation engine (tax, order of operations, budget, checklist, projection). No UI imports; covered by `engine.test.ts`.
+- `src/engine/`: pure TypeScript calculation engine (tax, order of operations, budget, checklist, projection, CSV export). No UI imports; covered by `engine.test.ts` and `csv.test.ts`.
 - `src/data/tax/<year>/`: versioned tax tables and contribution limits as JSON, each with a source and an "as of" date. A yearly update is a data change.
 - `src/views/`: one file per tab.
 - `src/state.tsx`: app state, persistence, and derived values.

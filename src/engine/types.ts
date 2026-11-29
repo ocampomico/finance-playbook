@@ -190,6 +190,15 @@ export interface FooInputs {
 
 export type StepStatus = 'done' | 'in-progress' | 'not-started' | 'na'
 
+/** Raw numbers behind a step's detail line, so exports don't have to parse formatted text. */
+export interface StepAmounts {
+  unit: 'usd' | 'pct'
+  /** Funded so far; for debt steps, the amount already paid down. */
+  current: number
+  target: number
+  remaining: number
+}
+
 export interface StepResult {
   n: number
   title: string
@@ -201,6 +210,8 @@ export interface StepResult {
   detail: string
   /** Next action with a dollar amount; null when done or not applicable. */
   action: string | null
+  /** Missing when the step has nothing to measure yet (no target entered, or not applicable). */
+  amounts?: StepAmounts
 }
 
 export interface FooResult {

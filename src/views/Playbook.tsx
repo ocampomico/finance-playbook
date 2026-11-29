@@ -1,14 +1,14 @@
-import type { Debt, DebtKind, Goal, StepResult, StepStatus } from '../engine'
+import { STEP_STATUS_LABEL, csvFilename, playbookCsv, type Debt, type DebtKind, type Goal, type StepResult, type StepStatus } from '../engine'
 import { newId, sampleState, useDerived, useStore } from '../state'
-import { Button, Card, Grid, Num, Progress, Select, Text, Toggle, formatDate, usd } from '../ui'
+import { Button, Card, Grid, Num, Progress, Select, Text, Toggle, downloadText, formatDate, usd } from '../ui'
 
 const FOO_GUIDE = 'https://moneyguy.com/?p=24602'
 
 const STATUS: Record<StepStatus, { label: string; icon: string; cls: string }> = {
-  done: { label: 'Done', icon: '✓', cls: 'bg-accent text-on-accent' },
-  'in-progress': { label: 'In progress', icon: '◐', cls: 'bg-accent-soft text-ink' },
-  'not-started': { label: 'Not started', icon: '○', cls: 'border border-line text-muted' },
-  na: { label: 'Not applicable', icon: '–', cls: 'border border-dashed border-line text-muted' },
+  done: { label: STEP_STATUS_LABEL.done, icon: '✓', cls: 'bg-accent text-on-accent' },
+  'in-progress': { label: STEP_STATUS_LABEL['in-progress'], icon: '◐', cls: 'bg-accent-soft text-ink' },
+  'not-started': { label: STEP_STATUS_LABEL['not-started'], icon: '○', cls: 'border border-line text-muted' },
+  na: { label: STEP_STATUS_LABEL.na, icon: '−', cls: 'border border-dashed border-line text-muted' },
 }
 
 function StatusChip({ status }: { status: StepStatus }) {
@@ -142,6 +142,10 @@ export function Playbook({ goTo }: { goTo: (tab: 'pay') => void }) {
           ))}
         </ol>
         <p className="mt-3 text-xs text-muted">Tap a step for the explanation and next action. Status is shown as text and icon, not color alone.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button onClick={() => downloadText(csvFilename(new Date()), playbookCsv(result))}>Export steps as CSV</Button>
+          <span className="text-xs text-muted">Status and amounts for all nine steps</span>
+        </div>
       </Card>
 
       </div>
