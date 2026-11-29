@@ -4,6 +4,7 @@ import {
   type FooInputs,
   type FooResult,
   type Profile,
+  type StepAmounts,
   type StepResult,
   type StepStatus,
   type TaxYear,
@@ -14,6 +15,12 @@ const usd = (n: number) =>
 const pct = (n: number) => `${(Math.round(n * 10) / 10).toLocaleString('en-US')}%`
 const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0)
 const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0)
+const amounts = (unit: StepAmounts['unit'], current: number, target: number): StepAmounts => ({
+  unit,
+  current,
+  target,
+  remaining: Math.max(0, target - current),
+})
 
 /** Hyperaccumulation target: invest this share of gross income. */
 export const INVESTING_TARGET = 0.25
@@ -70,6 +77,7 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear): Foo
           : p < 1
             ? `Add ${usd(target - foo.cash)} to savings to cover your ${usd(target)} deductible.`
             : null,
+      amounts: target > 0 ? amounts('usd', Math.min(foo.cash, target), target) : undefined,
     })
   }
 
@@ -89,6 +97,7 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear): Foo
         na || p >= 1
           ? null
           : `Raise your 401(k) contribution from ${pct(profile.k401Pct)} to ${pct(foo.matchPct)} (about ${usd((profile.salary * gapPct) / 100 / periods)} more per paycheck).`,
+      amounts: na ? undefined : amounts('pct', Math.min(profile.k401Pct, foo.matchPct), foo.matchPct),
     })
   }
 
@@ -110,6 +119,7 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear): Foo
         owed <= 0
           ? null
           : `Pay off ${usd(owed)} of high-interest debt, starting with ${worst.name || 'the highest APR'} (${usd(worst.balance)} at ${pct(worst.apr)}).`,
+      amounts: start > 0 ? amounts('usd', start - owed, start) : undefined,
     })
   }
 
@@ -129,6 +139,7 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear): Foo
           : p < 1
             ? `Add ${usd(target - foo.cash)} to reach your ${foo.emergencyMonths}-month emergency fund.`
             : null,
+      amounts: target > 0 ? amounts('usd', Math.min(foo.cash, target), target) : undefined,
     })
   }
 
@@ -157,6 +168,7 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear): Foo
       status: target <= 0 ? 'na' : undefined,
       detail: target > 0 ? `${usd(funded)} of ${usd(target)} for ${tax.year}` : 'Not eligible for either account',
       action: target <= 0 || parts.length === 0 ? null : `Contribute ${parts.join(' and ')} to max them for ${tax.year}.`,
+      amounts: target > 0 ? amounts('usd', funded, target) : undefined,
     })
   }
 
@@ -174,6 +186,7 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear): Foo
         ? `Investing ${pct(rate * 100)} of gross, at or above the 25% target`
         : `${usd(Math.min(foo.k401Ytd, limit))} of ${usd(limit)} for ${tax.year}`,
       action: byRate || gap <= 0 ? null : `Contribute ${usd(gap)} more to your employer plan to reach the ${tax.year} limit of ${usd(limit)}.`,
+      amounts: amounts('usd', Math.min(foo.k401Ytd, limit), limit),
     })
   }
 
@@ -188,6 +201,7 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear): Foo
       progress: rate / INVESTING_TARGET,
       detail: profile.salary > 0 ? `Investing ${pct(rate * 100)} of gross (target 25%)` : 'Enter your salary',
       action: profile.salary > 0 && rate < INVESTING_TARGET ? `Invest ${usd(gapMonthly)} more per month to reach 25% of gross income.` : null,
+      amounts: profile.salary > 0 ? amounts('pct', rate * 100, INVESTING_TARGET * 100) : undefined,
     })
   }
 
@@ -212,6 +226,7 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear): Foo
           : next
             ? `Add ${usd(next.target - next.balance)} to ${next.name || 'your goal'} (${usd(target - funded)} left across all goals).`
             : null,
+      amounts: na || target <= 0 ? undefined : amounts('usd', funded, target),
     })
   }
 
@@ -229,6 +244,7 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear): Foo
       status: owed <= 0 ? 'done' : owed < start ? 'in-progress' : 'not-started',
       detail: owed <= 0 ? 'No low-interest debt' : `${usd(owed)} remaining across ${low.length} debt${low.length === 1 ? '' : 's'}`,
       action: owed <= 0 ? null : `Put extra toward ${worst.name || 'your debt'} (${usd(worst.balance)} at ${pct(worst.apr)}); ${usd(owed)} of low-interest debt remains.`,
+      amounts: start > 0 ? amounts('usd', start - owed, start) : undefined,
     })
   }
 

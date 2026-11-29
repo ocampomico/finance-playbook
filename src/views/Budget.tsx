@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { BUDGET_PRESETS, lineItemDest, type BucketId, type LineItem, type SavingsDest } from '../engine'
+import { BUDGET_PRESETS, budgetCsv, csvFilename, lineItemDest, type BucketId, type LineItem, type SavingsDest } from '../engine'
 import { newId, useDerived, useStore } from '../state'
-import { Button, Card, Num, Progress, Select, Text, Toggle, usd } from '../ui'
+import { Button, Card, Num, Progress, Select, Text, Toggle, downloadText, usd } from '../ui'
 
 const DESTS: { value: SavingsDest; label: string }[] = [
   { value: 'cash', label: 'Cash savings' },
@@ -227,8 +227,11 @@ export function Budget() {
             </div>
           ))}
         </div>
-        <div className="mt-3">
+        <div className="mt-3 flex flex-wrap gap-2">
           <Button onClick={() => setBudget({ lineItems: [...plan.lineItems, { id: newId(), name: '', bucket: 'needs', amount: 0 }] })}>+ Add a line item</Button>
+          <Button disabled={plan.lineItems.length === 0} onClick={() => downloadText(csvFilename(new Date(), 'budget'), budgetCsv(plan, budget))}>
+            Export line items as CSV
+          </Button>
         </div>
       </Card>
     </div>

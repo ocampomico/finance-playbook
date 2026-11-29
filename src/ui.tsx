@@ -18,6 +18,20 @@ export function formatDate(iso: string, opts: Intl.DateTimeFormatOptions = { wee
   return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' })
 }
 
+/** Save text as a file through a temporary <a download>; nothing leaves the browser. */
+export function downloadText(filename: string, text: string, type = 'text/csv;charset=utf-8') {
+  const url = URL.createObjectURL(new Blob([text], { type }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  // Firefox only follows the click when the link is in the document.
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  // Revoking right away can cancel the download in some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
 export function Card({ title, aside, children, className = '' }: { title?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`rounded-xl border border-line bg-card p-5 sm:p-6 ${className}`}>
