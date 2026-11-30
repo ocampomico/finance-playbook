@@ -17,6 +17,10 @@ export interface ProjectionSettings {
   retireAge: number
   /** Employer contribution as a percent of salary when you get the full match. */
   employerMatchPct: number
+  /** Yearly spending in retirement, in today's dollars; null follows the budget. */
+  fireSpending: number | null
+  /** Safe withdrawal rate for the FIRE number, 3 to 5. */
+  withdrawalPct: number
 }
 
 export const DEFAULT_PROJECTION: ProjectionSettings = {
@@ -27,6 +31,8 @@ export const DEFAULT_PROJECTION: ProjectionSettings = {
   inflationPct: 3,
   retireAge: 65,
   employerMatchPct: 0,
+  fireSpending: null,
+  withdrawalPct: 4,
 }
 
 /** Monthly money the projection has to work with, from the budget. */

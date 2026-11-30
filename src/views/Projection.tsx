@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react'
-import { PERIODS_PER_YEAR, projectFoo, type Balances, type InvestedAccount, type ProjectionPoint, type SavingsPlan, type StepForecast } from '../engine'
+import {
+  budgetAnnualSpending,
+  fireTarget,
+  PERIODS_PER_YEAR,
+  projectFoo,
+  WITHDRAWAL_RATES,
+  type Balances, type InvestedAccount, type ProjectionPoint, type SavingsPlan, type StepForecast } from '../engine'
 import { useDerived, useStore } from '../state'
-import { Card, Grid, Hero, Num, Toggle, usd, usdCompact } from '../ui'
+import { Button, Card, Grid, Hero, Num, Select, Toggle, usd, usdCompact } from '../ui'
 
 type Scenario = 'foo' | 'pace'
 type SeriesKey = 'netWorth' | InvestedAccount | 'cash'
@@ -43,15 +49,18 @@ function Chart({
   series,
   value,
   label,
+  target,
 }: {
   points: ProjectionPoint[]
   series: typeof SERIES
   value: (p: ProjectionPoint, k: SeriesKey) => number
   label: string
+  /** FIRE target per point, in the chart's units, and the index where net worth first reaches it. */
+  target?: { values: number[]; hit: number | null }
 }) {
   const [hover, setHover] = useState<number | null>(null)
   const n = points.length
-  const { top, ticks } = niceMax(Math.max(...points.flatMap((p) => series.map((s) => value(p, s.key)))))
+  const { top, ticks } = niceMax(Math.max(...points.flatMap((p) => series.map((s) => value(p, s.key))), ...(target?.values ?? [])))
   const x = (i: number) => PAD.left + (n > 1 ? (i / (n - 1)) * (W - PAD.left - PAD.right) : 0)
   const y = (v: number) => H - PAD.bottom - (Math.min(top, Math.max(0, v)) / top) * (H - PAD.top - PAD.bottom)
   const path = (k: SeriesKey) => points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(value(p, k)).toFixed(1)}`).join('')
@@ -88,6 +97,20 @@ function Chart({
             </text>
           ) : null,
         )}
+        {target && (
+          <g>
+            <path
+              d={target.values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')}
+              fill="none"
+              stroke="var(--muted)"
+              strokeWidth="1.5"
+              strokeDasharray="5 4"
+            />
+            <text x={W - PAD.right} y={y(target.values[n - 1]) - 6} textAnchor="end" fontSize="11" fill="var(--muted)" className="num">
+              FIRE {usdCompact(target.values[n - 1])}
+            </text>
+          </g>
+        )}
         {/* Accounts first, net worth last so the total sits on top. */}
         {[...series].reverse().map((s) => (
           <path key={s.key} d={path(s.key)} fill="none" stroke={s.color} strokeWidth={s.width} strokeLinejoin="round" strokeLinecap="round" />
@@ -99,6 +122,9 @@ function Chart({
               <circle key={s.key} cx={x(hover)} cy={y(value(h, s.key))} r="4" fill={s.color} stroke="var(--card)" strokeWidth="2" />
             ))}
           </g>
+        )}
+        {target && target.hit !== null && (
+          <circle cx={x(target.hit)} cy={y(target.values[target.hit])} r="4.5" fill="var(--card)" stroke="var(--ink)" strokeWidth="2" />
         )}
       </svg>
       {h && hover !== null && (
@@ -114,6 +140,12 @@ function Chart({
               <span className={`ml-auto pl-4 ${s.key === 'netWorth' ? 'font-semibold' : 'font-medium'}`}>{usd(value(h, s.key))}</span>
             </p>
           ))}
+          {target && (
+            <p className="mt-1 flex items-center gap-2 border-t border-line pt-1 whitespace-nowrap text-muted">
+              FIRE target
+              <span className="ml-auto pl-4 font-medium">{usd(target.values[hover])}</span>
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -166,6 +198,18 @@ export function Projection() {
   const million = result.millionAge[scenario]
   const name = SCENARIOS.find((x) => x.id === scenario)!.label
 
+  const budgetSpending = Math.round(budgetAnnualSpending(budget))
+  const spending = s.fireSpending ?? budgetSpending
+  const fire = fireTarget(points, scenario, spending, s.withdrawalPct)
+  const hit = fire.crossing
+  const fireLine = fire.target > 0 ? { values: points.map((_, i) => (real ? fire.target : fire.nominalTargets[i])), hit: hit?.index ?? null } : undefined
+  const fireSummary =
+    fire.target <= 0
+      ? ''
+      : hit
+        ? ` FIRE number ${usdCompact(fire.target)} in today's dollars, reached at age ${hit.age}.`
+        : ` FIRE number ${usdCompact(fire.target)} in today's dollars, not reached by age ${last.age}.`
+
   const setBalance = (k: InvestedAccount, v: number) => setProjection({ balances: { ...s.balances, [k]: v } })
   const matchShare = foo.hasMatch && foo.matchPct > 0 ? Math.min(1, profile.k401Pct / foo.matchPct) : 0
   const contributions: [string, number][] = [
@@ -181,7 +225,7 @@ export function Projection() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-      <div className="space-y-4 lg:order-2">
+      <div className="min-w-0 space-y-4 lg:order-2">
         <div role="group" aria-label="Scenario" className="inline-flex rounded-lg border border-line bg-card p-0.5">
           {SCENARIOS.map((x) => (
             <button
@@ -223,11 +267,75 @@ export function Projection() {
               points={points}
               series={series}
               value={value}
-              label={`${name}: projected balances by age. Net worth reaches ${usdCompact(value(last, 'netWorth'))} at age ${last.age}. Full figures are in the table below.`}
+              label={`${name}: projected balances by age. Net worth reaches ${usdCompact(value(last, 'netWorth'))} at age ${last.age}.${fireSummary} Full figures are in the table below.`}
+              target={fireLine}
             />
+            {fireLine && (
+              <p className="mt-2 flex items-center gap-1.5 text-[13px] text-muted">
+                <span aria-hidden="true" className="inline-block w-3.5 shrink-0 border-t-[1.5px] border-dashed border-muted" />
+                FIRE target{!real && ', rising with inflation'}
+              </p>
+            )}
             <Toggle label="Show in today's dollars" checked={real} onChange={setReal} />
           </Card>
         )}
+
+        <Card title="FIRE target" aside={name}>
+          <Grid>
+            <Num
+              label="Retirement spending"
+              prefix="$"
+              value={spending}
+              hint={s.fireSpending === null && budgetSpending > 0 ? 'Per year, from your budget' : "Per year, today's dollars"}
+              onChange={(fireSpending) => setProjection({ fireSpending })}
+            />
+            <Select
+              label="Safe withdrawal rate"
+              value={String(s.withdrawalPct)}
+              options={WITHDRAWAL_RATES.map((r) => ({ value: String(r), label: `${r.toFixed(2)}%` }))}
+              hint="Per year"
+              onChange={(v) => setProjection({ withdrawalPct: Number(v) })}
+            />
+          </Grid>
+          {s.fireSpending !== null && budgetSpending > 0 && Math.abs(s.fireSpending - budgetSpending) >= 1 && (
+            <div className="mt-2">
+              <Button variant="ghost" onClick={() => setProjection({ fireSpending: null })}>
+                Use budget ({usd(budgetSpending)} a year)
+              </Button>
+            </div>
+          )}
+          {fire.target > 0 ? (
+            <dl className="num mt-4 divide-y divide-line border-t border-line text-sm" aria-live="polite">
+              <div className="flex justify-between gap-3 py-2">
+                <dt>FIRE number</dt>
+                <dd className="text-right font-medium">
+                  {usd(fire.target)}
+                  <span className="block text-xs font-normal text-muted">In today's dollars</span>
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3 py-2">
+                <dt>Reached</dt>
+                <dd className="text-right font-medium">
+                  {hit === null ? 'Not reached in this range' : hit.index === 0 ? `Now, at age ${hit.age}` : `Age ${hit.age} · in ${hit.index} yr`}
+                </dd>
+              </div>
+              {hit && (
+                <div className="flex justify-between gap-3 py-2">
+                  <dt>Net worth then</dt>
+                  <dd className="text-right font-medium">
+                    {usd(real ? hit.balance : hit.nominalBalance)}
+                    {!real && hit.index > 0 && <span className="block text-xs font-normal text-muted">{usd(hit.balance)} in today's dollars</span>}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          ) : (
+            <p className="mt-4 border-t border-line pt-3 text-sm text-muted">Enter what you expect to spend each year in retirement to see your FIRE number.</p>
+          )}
+          <p className="mt-3 text-xs text-muted">
+            An estimate from your inputs: spending divided by the withdrawal rate, compared with projected net worth in today's dollars through age {last.age}.
+          </p>
+        </Card>
 
         <Card title="Balances by age" aside={name}>
           <div className="overflow-x-auto">
@@ -279,7 +387,7 @@ export function Projection() {
         </Card>
       </div>
 
-      <div className="space-y-4 lg:order-1">
+      <div className="min-w-0 space-y-4 lg:order-1">
         <Card title="What you have today">
           <Grid>
             <Num label="401(k)" prefix="$" value={s.balances.k401} onChange={(v) => setBalance('k401', v)} />
