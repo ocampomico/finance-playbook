@@ -8,6 +8,7 @@ import {
   DEFAULT_TEMPLATE,
   evaluateFoo,
   isValidIsoDate,
+  normalizeWithdrawalPct,
   splitBudget,
   todayIso,
   type BudgetPlan,
@@ -130,7 +131,9 @@ function hydrateProjection(raw: unknown): ProjectionSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<ProjectionSettings> & { currentInvested?: number }
   const { currentInvested, ...rest } = r
   const balances = { ...DEFAULT_PROJECTION.balances, ...(typeof currentInvested === 'number' ? { k401: currentInvested } : {}), ...rest.balances }
-  return { ...DEFAULT_PROJECTION, ...rest, balances }
+  // Saves from before the FIRE target have neither field and pick up the defaults.
+  const fireSpending = typeof rest.fireSpending === 'number' && rest.fireSpending >= 0 ? rest.fireSpending : null
+  return { ...DEFAULT_PROJECTION, ...rest, balances, fireSpending, withdrawalPct: normalizeWithdrawalPct(rest.withdrawalPct) }
 }
 
 /** Merge untrusted saved or imported data over defaults, section by section. */
