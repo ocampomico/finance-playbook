@@ -85,8 +85,18 @@ summary::-webkit-details-marker {
   display: none;
 }
 
+/* Keeps a focused control from scrolling under the fixed bottom tab bar on narrow screens. */
+@media (width < 64rem) {
+  html {
+    scroll-padding-bottom: 5rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     transition: none !important;
+    animation: none !important;
   }
 }

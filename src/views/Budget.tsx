@@ -186,7 +186,7 @@ export function Budget() {
               const bucketLeft = b.amount - b.assigned
               return (
                 <div key={b.id} className="min-w-0">
-                  <dt className="truncate text-muted">{b.name}</dt>
+                  <dt className="text-muted">{b.name}</dt>
                   <dd className={`mt-0.5 font-medium ${bucketLeft < 0 ? 'text-warn' : ''}`}>{bucketLeft < 0 ? `−${usd(-bucketLeft)} over` : `${usd(bucketLeft)} left`}</dd>
                   <dd className="mt-0.5 text-muted">
                     {share(b.assignedPct)} of {b.pct}%

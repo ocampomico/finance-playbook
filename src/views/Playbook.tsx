@@ -51,7 +51,7 @@ function StepRow({ step, current }: { step: StepResult; current: boolean }) {
           {step.action && <p className="font-medium">Next: {step.action}</p>}
           {step.note && <p className="text-muted">{step.note}</p>}
           <a className="inline-block text-accent underline" href={FOO_GUIDE} target="_blank" rel="noreferrer">
-            Source guide
+            Source guide<span className="sr-only"> for {step.title} (opens in a new tab)</span>
           </a>
         </div>
       </details>
