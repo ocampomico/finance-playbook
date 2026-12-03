@@ -61,7 +61,7 @@ const inputCls = 'num h-10 w-full min-w-0 rounded-lg border border-field bg-card
 function FieldShell({ label, hint, id, children }: { label: string; hint?: string; id: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <label htmlFor={id} className="mb-1.5 block truncate text-[13px] font-medium text-muted">
+      <label htmlFor={id} className="mb-1.5 block text-[13px] font-medium text-muted">
         {label}
       </label>
       {children}

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { hydrate, sampleState, useDerived, useStore } from '../state'
 import { Button, Card, usd } from '../ui'
 
@@ -8,6 +8,18 @@ export function Data() {
   const fileRef = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const deleteArea = useRef<HTMLDivElement>(null)
+  const firstRender = useRef(true)
+
+  // The button that was pressed disappears, so focus moves to Cancel while asking and back to Delete after.
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false
+      return
+    }
+    const buttons = deleteArea.current?.querySelectorAll('button')
+    buttons?.[confirmingDelete ? 1 : 0]?.focus()
+  }, [confirmingDelete])
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })
@@ -60,7 +72,7 @@ export function Data() {
             }}
           />
         </div>
-        <div className="mt-4 border-t border-line pt-4">
+        <div ref={deleteArea} className="mt-4 border-t border-line pt-4">
           {confirmingDelete ? (
             <div role="alert" className="space-y-2">
               <p className="text-sm font-medium text-warn">Delete all data in this browser? This cannot be undone. Export first if you want a copy.</p>
@@ -102,7 +114,7 @@ export function Data() {
               <p className="mt-1 text-muted">
                 {d.source}{' '}
                 <a className="text-accent underline" href={d.sourceUrl} target="_blank" rel="noreferrer">
-                  Source
+                  Source<span className="sr-only"> for {name} (opens in a new tab)</span>
                 </a>
               </p>
             </li>
@@ -129,7 +141,7 @@ export function Data() {
         <p className="text-sm text-muted">
           A personal tool built around the Money Guy{' '}
           <a className="text-accent underline" href="https://moneyguy.com/?p=24602" target="_blank" rel="noreferrer">
-            Financial Order of Operations
+            Financial Order of Operations<span className="sr-only"> (opens in a new tab)</span>
           </a>
           . Not affiliated with or endorsed by The Money Guy Show. Results are estimates for planning, not tax, legal, or investment advice.
         </p>

@@ -338,7 +338,8 @@ export function Projection() {
         </Card>
 
         <Card title="Balances by age" aside={name}>
-          <div className="overflow-x-auto">
+          {/* Focusable so the table can be scrolled with the keyboard when many accounts are shown. */}
+          <div tabIndex={0} role="region" aria-label="Balances by age" className="overflow-x-auto">
             <table className="num w-full text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
@@ -437,12 +438,12 @@ export function Projection() {
         <Card title="When each step is complete" aside="Following the plan">
           <ol className="divide-y divide-line text-sm">
             {result.steps.map((step) => (
-              <li key={step.n} className="flex items-baseline justify-between gap-3 py-2">
+              <li key={step.n} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
                 <span>
                   <span className="num mr-3 text-muted">{step.n}</span>
                   {step.title}
                 </span>
-                <span className={`num shrink-0 text-right ${step.months === 0 ? 'font-medium' : 'text-muted'}`}>
+                <span className={`num ml-auto shrink-0 text-right ${step.months === 0 ? 'font-medium' : 'text-muted'}`}>
                   {step.months === 0 && <span aria-hidden="true">✓ </span>}
                   {when(step, profile.age, s.retireAge)}
                 </span>

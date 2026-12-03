@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { StoreProvider, useStore } from './state'
 import { Disclaimer } from './ui'
 import { Budget } from './views/Budget'
@@ -36,29 +36,51 @@ function loadTheme(): Theme {
 function ResetData() {
   const { reset } = useStore()
   const [confirming, setConfirming] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef(false)
+
+  // The trigger is unmounted while the question shows, so focus goes back to it once it returns.
+  useEffect(() => {
+    if (!confirming && returnFocus.current) {
+      returnFocus.current = false
+      trigger.current?.focus()
+    }
+  }, [confirming])
+
+  const close = () => {
+    returnFocus.current = true
+    setConfirming(false)
+  }
+
   if (!confirming) {
     return (
-      <button type="button" onClick={() => setConfirming(true)} className="min-h-10 rounded-lg px-3 text-left text-sm text-muted hover:text-ink">
+      <button ref={trigger} type="button" onClick={() => setConfirming(true)} className="min-h-10 rounded-lg px-3 text-left text-sm text-muted hover:text-ink">
         Reset data
       </button>
     )
   }
   return (
-    <div role="alertdialog" aria-label="Reset all data" className="absolute inset-x-4 top-14 z-30 rounded-lg border border-line bg-card p-3 text-sm shadow-sm lg:static lg:mx-0">
+    <div
+      role="alertdialog"
+      aria-label="Reset all data"
+      aria-describedby="reset-data-note"
+      className="absolute inset-x-4 top-14 z-30 rounded-lg border border-line bg-card p-3 text-sm shadow-sm lg:static lg:mx-0"
+      onKeyDown={(e) => e.key === 'Escape' && close()}
+    >
       <p className="font-medium">Erase everything?</p>
-      <p className="mt-1 text-[13px] text-muted">All numbers, line items, and payday history in this browser are deleted. This cannot be undone.</p>
+      <p id="reset-data-note" className="mt-1 text-[13px] text-muted">All numbers, line items, and payday history in this browser are deleted. This cannot be undone.</p>
       <div className="mt-3 flex flex-wrap gap-2 whitespace-nowrap">
         <button
           type="button"
           className="min-h-9 rounded-lg border border-warn px-3 font-medium text-warn"
           onClick={() => {
             reset()
-            setConfirming(false)
+            close()
           }}
         >
           Yes, reset
         </button>
-        <button type="button" autoFocus className="min-h-9 rounded-lg border border-line px-3" onClick={() => setConfirming(false)}>
+        <button type="button" autoFocus className="min-h-9 rounded-lg border border-line px-3" onClick={close}>
           Cancel
         </button>
       </div>
@@ -97,6 +119,17 @@ export default function App() {
 
   return (
     <StoreProvider>
+      {/* Moves focus without touching the hash, which holds the open tab. */}
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault()
+          document.getElementById('main')?.focus()
+        }}
+        className="fixed top-3 left-3 z-50 -translate-y-[200%] rounded-lg bg-accent px-3 py-2 text-sm font-medium text-on-accent focus:translate-y-0"
+      >
+        Skip to content
+      </a>
       <div className="mx-auto max-w-[88rem] px-4 sm:px-6 lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-10 lg:px-8">
         {/* Sidebar on desktop; on phones a top bar plus a bottom tab bar. */}
         <aside className="relative flex items-center justify-between gap-1 py-4 lg:sticky lg:top-0 lg:h-dvh lg:flex-col lg:items-stretch lg:justify-start lg:py-8">
@@ -147,12 +180,13 @@ export default function App() {
         </aside>
 
         <div className="min-w-0 pt-2 pb-28 lg:py-8">
-          <header className="mb-6">
-            <h1 className="text-2xl font-semibold tracking-tight">{active.label}</h1>
-            <p className="mt-1 text-sm text-muted">{active.blurb}</p>
-          </header>
+          {/* The heading sits inside main so the skip link lands on it. */}
+          <main id="main" tabIndex={-1} className="outline-none">
+            <header className="mb-6">
+              <h1 className="text-2xl font-semibold tracking-tight">{active.label}</h1>
+              <p className="mt-1 text-sm text-muted">{active.blurb}</p>
+            </header>
 
-          <main>
             {tab === 'pay' && <Paycheck goTo={goTo} />}
             {tab === 'playbook' && <Playbook goTo={goTo} />}
             {tab === 'budget' && <Budget />}
