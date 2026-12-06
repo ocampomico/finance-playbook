@@ -1,0 +1,52 @@
+name: Continuous Integration
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          # Amplify builds the site with Node 22
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Typecheck and build
+        run: npm run build
+
+  deploy:
+    needs: build
+    # Only real merges to main in this repo deploy, never pull requests or forks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ocampomico/finance-playbook'
+    runs-on: ubuntu-latest
+    steps:
+      # The portfolio build clones this repo, so a new Amplify job is what puts this change live
+      - name: Trigger Amplify build of ocampomico.com
+        env:
+          AMPLIFY_WEBHOOK_URL: ${{ secrets.AMPLIFY_WEBHOOK_URL }}
+        run: |
+          if [ -z "$AMPLIFY_WEBHOOK_URL" ]; then
+            echo "::notice::AMPLIFY_WEBHOOK_URL secret is not set, skipping the site deploy"
+            exit 0
+          fi
+          curl -fsS -X POST -H 'Content-Type: application/json' -d '{}' "$AMPLIFY_WEBHOOK_URL"
