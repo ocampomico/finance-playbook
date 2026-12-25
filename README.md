@@ -2,27 +2,44 @@
 
 A personal finance tool that turns a salary into a take-home number, a monthly budget, a ranked answer to "what should my next dollar do?", a payday checklist, and a projection of where each account ends up.
 
-Everything runs in the browser. Data is stored in `localStorage` only; nothing is sent to a server.
+Live at https://www.ocampomico.com/tools/financeplaybook/
 
-## Features
+![Paycheck tab with the built-in sample data loaded](docs/screenshot.png)
+
+## Your data stays in the browser
+
+Everything runs in the browser. The app has no backend and makes no network requests with your numbers. State is saved to `localStorage` under `finance-playbook` keys, and the Data tab can export it as JSON, import it back, or erase it. Clearing site data in your browser removes it too.
+
+## Tabs
 
 - **Paycheck**: take-home pay from salary after federal tax, FICA, California tax and SDI, and deductions. Bonus, RSUs, and ESPP are estimated separately.
 - **Playbook**: progress through a nine-step order of operations, with the next action and a dollar amount. Export the steps, their status, and amounts as CSV.
 - **Budget**: split take-home by percentage (presets or saved custom splits), add line items, see what is left to allocate. Export line items as CSV.
 - **Payday**: a checklist for each pay date with amounts filled in, a streak, and history.
 - **Projection**: balances by account and age, following the plan versus current allocations. A FIRE target (retirement spending divided by a 3 to 5% withdrawal rate) is drawn on the chart, with the age it is first reached.
-- **Data**: JSON export and import, reset, and the tax tables in use.
+- **Data**: JSON export and import, loading sample data, deleting everything, and the tax tables in use with their sources.
 
-## Develop
+## Local development
+
+Use Node 22, which is what CI and the Amplify build run.
 
 ```sh
-npm install
+npm ci
 npm run dev     # http://localhost:5173
-npm test        # engine unit tests
-npm run build   # production build into dist/
+npm run lint    # oxlint
+npm test        # engine unit tests (Vitest)
+npm run build   # typecheck and production build into dist/
 ```
 
 Production builds assume the app is served from `/tools/financeplaybook/`. Set `BASE_PATH=/` to build for the site root.
+
+## Deployment
+
+This repo isn't deployed on its own. The portfolio repo (`ocampomico/portfolio`) runs `scripts/build-tools.sh` during its Amplify build, which clones this repo, runs `npm ci && npm run build`, and copies `dist/` into `/tools/financeplaybook/` on ocampomico.com.
+
+On every push to `main`, the CI workflow lints, tests, and builds, then calls the Amplify webhook stored in the `AMPLIFY_WEBHOOK_URL` repository secret. That starts a rebuild of the site so the change goes live. If the secret isn't set, the deploy step is skipped.
+
+The screenshot above was taken at 1280x800 with Playwright after clicking "Load sample data".
 
 ## Structure
 
