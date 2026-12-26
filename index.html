@@ -26,9 +26,14 @@
   </head>
   <body>
     <script>
+      // Set before first paint so dark mode doesn't flash white. src/theme.tsx takes over from here.
+      let theme
       try {
-        if (localStorage.getItem('finance-playbook:theme') === 'dark') document.documentElement.dataset.theme = 'dark'
+        theme = localStorage.getItem('color-mode')
       } catch {}
+      if (theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.dataset.theme = 'dark'
+      }
     </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

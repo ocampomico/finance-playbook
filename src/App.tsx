@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { StoreProvider, useStore } from './state'
+import { ThemeSwitch } from './theme'
 import { Disclaimer } from './ui'
 import { Budget } from './views/Budget'
 import { Data } from './views/Data'
@@ -20,17 +21,6 @@ const TABS = [
 export type TabId = (typeof TABS)[number]['id']
 
 const tabFromHash = (): TabId => TABS.find((t) => `#${t.id}` === window.location.hash)?.id ?? 'pay'
-
-type Theme = 'light' | 'dark'
-const THEME_KEY = 'finance-playbook:theme'
-
-function loadTheme(): Theme {
-  try {
-    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
-  } catch {
-    return 'light'
-  }
-}
 
 /** Erases everything stored in this browser, after an inline confirmation. */
 function ResetData() {
@@ -90,17 +80,7 @@ function ResetData() {
 
 export default function App() {
   const [tab, setTab] = useState<TabId>(tabFromHash)
-  const [theme, setTheme] = useState<Theme>(loadTheme)
   const active = TABS.find((t) => t.id === tab) ?? TABS[0]
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    try {
-      localStorage.setItem(THEME_KEY, theme)
-    } catch {
-      // Storage unavailable: the choice lasts for this session only.
-    }
-  }, [theme])
 
   useEffect(() => {
     const onHash = () => {
@@ -164,19 +144,7 @@ export default function App() {
           <div className="lg:mt-auto lg:flex lg:flex-col">
             <ResetData />
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-label="Dark mode"
-            aria-checked={theme === 'dark'}
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            className="flex min-h-10 items-center gap-2.5 rounded-lg px-3 text-sm text-muted hover:text-ink"
-          >
-            <span aria-hidden="true" className={`relative h-5 w-9 rounded-full border transition-colors ${theme === 'dark' ? 'border-ink bg-ink' : 'border-field bg-card'}`}>
-              <span className={`absolute top-0.5 size-3.5 rounded-full transition-all ${theme === 'dark' ? 'left-[18px] bg-paper' : 'left-0.5 bg-field'}`} />
-            </span>
-            <span className="hidden sm:inline">Dark mode</span>
-          </button>
+          <ThemeSwitch />
         </aside>
 
         <div className="min-w-0 pt-2 pb-28 lg:py-8">
