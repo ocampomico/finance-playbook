@@ -30,6 +30,32 @@ export function fireNumber(annualSpending: number, withdrawalPct: number): numbe
   return annualSpending / (withdrawalPct / 100)
 }
 
+/** What the portfolio has to pay for each year once other income is counted. */
+export function fireGap(annualSpending: number, otherIncome: number): number {
+  return Math.max(0, annualSpending - Math.max(0, otherIncome))
+}
+
+/** The FIRE number as a multiple of yearly spending: 4% is 25 times. */
+export const spendingMultiple = (withdrawalPct: number): number => 100 / withdrawalPct
+
+/** Return after inflation, as a decimal. */
+export const realReturn = (returnPct: number, inflationPct: number): number => (1 + returnPct / 100) / (1 + inflationPct / 100) - 1
+
+/**
+ * Years of saving, from zero, until the portfolio covers your spending. Only the savings rate
+ * matters: it sets both what you invest and what you live on. Rates are decimals. Null when it
+ * never gets there.
+ */
+export function yearsToFire(savingsRate: number, real: number, withdrawalPct: number): number | null {
+  if (savingsRate >= 1) return 0
+  if (!(savingsRate > 0) || !(withdrawalPct > 0)) return null
+  // Target portfolio, counted in years of savings.
+  const target = (1 - savingsRate) / savingsRate / (withdrawalPct / 100)
+  if (Math.abs(real) < 1e-9) return target
+  const growth = 1 + target * real
+  return growth > 0 ? Math.log(growth) / Math.log(1 + real) : null
+}
+
 export interface FireCrossing {
   /** Index into the balances; also the number of years from now. */
   index: number

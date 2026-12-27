@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getTaxYear } from '../data/tax'
-import { budgetCsv, csvCell, csvFilename, evaluateFoo, playbookCsv, splitBudget, toCsv, type BudgetPlan, type FooInputs, type Profile } from './index'
+import { budgetCsv, csvCell, csvFilename, evaluateFoo, stepsCsv, splitBudget, toCsv, type BudgetPlan, type FooInputs, type Profile } from './index'
 
 const BOM = '﻿'
 const body = (csv: string) => csv.slice(BOM.length)
@@ -120,9 +120,9 @@ const foo: FooInputs = {
   skipGoals: true,
 }
 
-describe('playbookCsv', () => {
+describe('stepsCsv', () => {
   const result = evaluateFoo(profile, foo, tax)
-  const rows = lines(playbookCsv(result))
+  const rows = lines(stepsCsv(result))
 
   it('has a header and one row per step', () => {
     expect(rows[0]).toBe('Step,Title,Status,Current step,Progress %,Unit,Amount so far,Target,Remaining,Detail,Next action')
@@ -130,9 +130,9 @@ describe('playbookCsv', () => {
   })
 
   it('writes amounts as bare numbers with no currency symbols', () => {
-    expect(rows[1]).toBe('1,Deductibles covered,In progress,Yes,75,USD,1500,2000,500,"$1,500 of $2,000","Add $500 to savings to cover your $2,000 deductible."')
-    expect(rows[2].startsWith('2,Employer match,In progress,No,50,Percent,2,4,2,')).toBe(true)
-    expect(rows[3].startsWith('3,High-interest debt,In progress,No,40,USD,400,1000,600,')).toBe(true)
+    expect(rows[1]).toBe('1,Cover your deductible,In progress,Yes,75,USD,1500,2000,500,"$1,500 of $2,000","Add $500 to savings to cover your $2,000 deductible."')
+    expect(rows[2].startsWith('2,Get the full employer match,In progress,No,50,Percent,2,4,2,')).toBe(true)
+    expect(rows[3].startsWith('3,Pay off high-interest debt,In progress,No,40,USD,400,1000,600,')).toBe(true)
   })
 
   it('escapes user-entered names that end up in the action text', () => {
@@ -140,7 +140,7 @@ describe('playbookCsv', () => {
   })
 
   it('leaves progress and amounts blank for steps that do not apply', () => {
-    expect(rows[8]).toBe('8,Prepay future expenses,Not applicable,No,,,,,,Marked not applicable,')
+    expect(rows[8]).toBe('8,Save for big costs ahead,Not applicable,No,,,,,,Marked not applicable,')
   })
 })
 

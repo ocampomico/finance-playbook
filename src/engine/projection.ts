@@ -1,8 +1,8 @@
-import { hsaLimit, INVESTING_TARGET, iraLimit } from './foo'
+import { hsaLimit, INVESTING_TARGET, iraLimit, rothLimit, STEP_TITLES } from './foo'
 import { k401Limit } from './tax'
 import { PERIODS_PER_YEAR, type FooInputs, type Profile, type SavingsDest, type TaxYear } from './types'
 
-/** Invested accounts tracked by the projection. Cash comes from the Playbook's liquid savings. */
+/** Invested accounts tracked by the projection. Cash comes from the checklist's liquid savings. */
 export type InvestedAccount = 'k401' | 'ira' | 'hsa' | 'brokerage'
 export const INVESTED_ACCOUNTS: InvestedAccount[] = ['k401', 'ira', 'hsa', 'brokerage']
 
@@ -19,6 +19,8 @@ export interface ProjectionSettings {
   employerMatchPct: number
   /** Yearly spending in retirement, in today's dollars; null follows the budget. */
   fireSpending: number | null
+  /** Yearly income that continues after you stop working, in today's dollars. */
+  fireIncome: number
   /** Safe withdrawal rate for the FIRE number, 3 to 5. */
   withdrawalPct: number
 }
@@ -32,6 +34,7 @@ export const DEFAULT_PROJECTION: ProjectionSettings = {
   retireAge: 65,
   employerMatchPct: 0,
   fireSpending: null,
+  fireIncome: 0,
   withdrawalPct: 4,
 }
 
@@ -54,7 +57,7 @@ export interface Balances extends Record<InvestedAccount, number> {
 
 export interface ProjectionPoint {
   age: number
-  /** Following the order of operations with the monthly savings budget. */
+  /** Following the checklist with the monthly savings budget. */
   foo: Balances
   /** Current allocations continue unchanged. */
   pace: Balances
@@ -78,27 +81,21 @@ export interface ProjectionResult {
   monthlySavings: number
 }
 
-const STEP_TITLES = [
-  'Deductibles covered',
-  'Employer match',
-  'High-interest debt',
-  'Emergency fund',
-  'Roth IRA and HSA',
-  'Max employer plans',
-  'Hyperaccumulation',
-  'Prepay future expenses',
-  'Prepay low-interest debt',
-]
-
 const EPS = 0.005
 
-function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: ProjectionSettings, plan: SavingsPlan, tax: TaxYear, startMonth: number) {
+/** The monthly rate that adds up to exactly the yearly percent over 12 months. */
+const monthlyRate = (yearlyPct: number) => (1 + yearlyPct / 100) ** (1 / 12) - 1
+
+function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: ProjectionSettings, plan: SavingsPlan, tax: TaxYear, startMonth: number, householdIncome?: number) {
   const months = Math.max(0, Math.round(s.retireAge - profile.age)) * 12
-  const r = s.annualReturnPct / 100 / 12
-  const rCash = s.cashReturnPct / 100 / 12
+  const r = monthlyRate(s.annualReturnPct)
+  const rCash = monthlyRate(s.cashReturnPct)
   const growth = 1 + s.salaryGrowthPct / 100
   const infl = 1 + s.inflationPct / 100
   const hasMatch = foo.hasMatch && foo.matchPct > 0
+
+  // Pay and the IRS income range both rise over time, so today's share of the limit is kept.
+  const rothShare = foo.rothEligible ? rothLimit(profile, tax, householdIncome) / iraLimit(profile.age, tax) : 0
 
   const acc: Record<InvestedAccount, number> = { ...s.balances }
   let cash = foo.cash
@@ -142,7 +139,7 @@ function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: Pro
     const k401Room = () => Math.max(0, k401Limit(profile.age + year, tax) * limitFactor - k401Ytd)
     const hsaCap = hsaLimit(foo.hsaCoverage, profile.age + year, tax) * limitFactor
     const hsaRoom = () => (foo.hsaCoverage === 'none' ? 0 : Math.max(0, hsaCap - hsaYtd))
-    const rothCap = foo.rothEligible ? iraLimit(profile.age + year, tax) * limitFactor : 0
+    const rothCap = iraLimit(profile.age + year, tax) * limitFactor * rothShare
     const rothRoom = () => Math.max(0, rothCap - rothYtd)
 
     // Payroll contributions already in place.
@@ -262,8 +259,8 @@ function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: Pro
 }
 
 /**
- * Project each account to retirement age two ways: following the order of
- * operations with the plan's monthly savings, and continuing today's
+ * Project each account to retirement age two ways: following the
+ * checklist with the plan's monthly savings, and continuing today's
  * allocations. Amounts are nominal; use each point's `deflator` for today's dollars.
  */
 export function projectFoo(
@@ -273,9 +270,10 @@ export function projectFoo(
   plan: SavingsPlan,
   tax: TaxYear,
   startMonth = new Date().getMonth(),
+  householdIncome?: number,
 ): ProjectionResult {
-  const followed = simulate('foo', profile, foo, settings, plan, tax, startMonth)
-  const pace = simulate('pace', profile, foo, settings, plan, tax, startMonth)
+  const followed = simulate('foo', profile, foo, settings, plan, tax, startMonth, householdIncome)
+  const pace = simulate('pace', profile, foo, settings, plan, tax, startMonth, householdIncome)
   const infl = 1 + settings.inflationPct / 100
 
   const points = followed.yearly.map((b, i) => ({
@@ -290,7 +288,7 @@ export function projectFoo(
     foo.hasMatch && foo.matchPct > 0,
     true,
     foo.monthlyExpenses > 0,
-    foo.rothEligible || foo.hsaCoverage !== 'none',
+    (foo.rothEligible && rothLimit(profile, tax, householdIncome) > 0) || foo.hsaCoverage !== 'none',
     true,
     true,
     !foo.skipGoals && foo.goals.some((g) => g.target > 0),

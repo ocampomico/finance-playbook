@@ -5,12 +5,16 @@ import {
   budgetAnnualSpending,
   DEFAULT_PROJECTION,
   findFireCrossing,
+  fireGap,
   fireNumber,
   fireTarget,
   normalizeWithdrawalPct,
   projectFoo,
+  realReturn,
+  spendingMultiple,
   splitBudget,
   WITHDRAWAL_RATES,
+  yearsToFire,
   type FooInputs,
   type Profile,
 } from './index'
@@ -105,6 +109,35 @@ describe('FIRE number', () => {
   })
 })
 
+describe('savings rate and FIRE', () => {
+  // Mr. Money Mustache's published figures: 5% after inflation, 4% withdrawals, starting from zero
+  it('matches the published years for 10% and 50% savings rates', () => {
+    expect(yearsToFire(0.1, 0.05, 4)).toBeCloseTo(51.4, 1)
+    expect(yearsToFire(0.5, 0.05, 4)).toBeCloseTo(16.6, 1)
+  })
+
+  it('is a straight division when the return only matches inflation', () => {
+    expect(yearsToFire(0.5, 0, 4)).toBe(25)
+  })
+
+  it('handles saving nothing, saving everything, and never getting there', () => {
+    expect(yearsToFire(0, 0.05, 4)).toBeNull()
+    expect(yearsToFire(1, 0.05, 4)).toBe(0)
+    expect(yearsToFire(0.1, -0.05, 4)).toBeNull()
+  })
+
+  it('takes inflation out of the return', () => {
+    expect(realReturn(7, 3)).toBeCloseTo(0.0388, 4)
+    expect(realReturn(3, 3)).toBe(0)
+  })
+
+  it('subtracts other income from what the portfolio pays for', () => {
+    expect(fireGap(40_000, 10_000)).toBe(30_000)
+    expect(fireGap(40_000, 50_000)).toBe(0)
+    expect(spendingMultiple(4)).toBe(25)
+  })
+})
+
 describe('FIRE crossing', () => {
   it('counts a balance that lands exactly on the target', () => {
     const hit = findFireCrossing(series([200_000, 600_000, 1_000_000, 1_400_000]), 1_000_000)
@@ -162,5 +195,23 @@ describe('saved data from before the FIRE target', () => {
   it('keeps saved FIRE settings and drops bad ones', () => {
     expect(hydrate({ projection: { fireSpending: 50_000, withdrawalPct: 3.5 } }).projection).toMatchObject({ fireSpending: 50_000, withdrawalPct: 3.5 })
     expect(hydrate({ projection: { fireSpending: 'x', withdrawalPct: 12 } }).projection).toMatchObject({ fireSpending: null, withdrawalPct: 5 })
+  })
+})
+
+describe('saved data from before the checklist rename', () => {
+  it('updates the old tab name in saved payday lists and keeps edited items', () => {
+    const template = [
+      { id: 'balances', text: 'Update balances in the Playbook', amountKey: 'none' },
+      { id: 'mine', text: 'My own item', amountKey: 'none' },
+    ]
+    const s = hydrate({ checklist: { template, paydays: { '2026-11-20': { done: { mine: true } } } } })
+    expect(s.checklist.template.map((t) => t.text)).toEqual(['Update balances on the Annual checklist tab', 'My own item'])
+    expect(s.checklist.paydays['2026-11-20'].done.mine).toBe(true)
+  })
+
+  it('defaults other retirement income to 0', () => {
+    expect(hydrate({ projection: { retireAge: 60 } }).projection.fireIncome).toBe(0)
+    expect(hydrate({ projection: { fireIncome: -5 } }).projection.fireIncome).toBe(0)
+    expect(hydrate({ projection: { fireIncome: 12_000 } }).projection.fireIncome).toBe(12_000)
   })
 })

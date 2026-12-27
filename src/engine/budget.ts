@@ -39,6 +39,9 @@ export function lineItemDest(item: LineItem): SavingsDest {
   return 'other'
 }
 
+/** The savings line items that go to a brokerage account. */
+export const brokerageItems = (plan: BudgetPlan): LineItem[] => plan.lineItems.filter((l) => l.bucket === 'savings' && lineItemDest(l) === 'brokerage')
+
 /** Monthly dollars the savings bucket's line items send to each destination. */
 export function savingsByDest(plan: BudgetPlan): Record<SavingsDest, number> {
   const out: Record<SavingsDest, number> = { cash: 0, roth: 0, brokerage: 0, hsa: 0, debt: 0, other: 0 }

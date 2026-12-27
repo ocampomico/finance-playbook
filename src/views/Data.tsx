@@ -34,11 +34,11 @@ export function Data() {
   const importJson = async (file: File) => {
     try {
       const parsed: unknown = JSON.parse(await file.text())
-      if (!parsed || typeof parsed !== 'object' || !('profile' in parsed)) throw new Error('not a playbook export')
+      if (!parsed || typeof parsed !== 'object' || !('profile' in parsed)) throw new Error('not an export')
       replace(hydrate(parsed))
       setMessage('Imported.')
     } catch {
-      setMessage('That file is not a valid Playbook export. Nothing was changed.')
+      setMessage('That file is not a Finance Playbook export. Nothing was changed.')
     }
   }
 
@@ -63,7 +63,7 @@ export function Data() {
             type="file"
             accept="application/json,.json"
             className="sr-only"
-            aria-label="Import a Playbook JSON file"
+            aria-label="Import a Finance Playbook JSON file"
             tabIndex={-1}
             onChange={(e) => {
               const f = e.target.files?.[0]
@@ -139,11 +139,7 @@ export function Data() {
 
       <Card title="About">
         <p className="text-sm text-muted">
-          A personal tool built around the Money Guy{' '}
-          <a className="text-accent underline" href="https://moneyguy.com/?p=24602" target="_blank" rel="noreferrer">
-            Financial Order of Operations<span className="sr-only"> (opens in a new tab)</span>
-          </a>
-          . Not affiliated with or endorsed by The Money Guy Show. Results are estimates for planning, not tax, legal, or investment advice.
+          A personal tool built around how I handle my own money. Results are estimates for planning, not tax, legal, or investment advice.
         </p>
       </Card>
     </div>

@@ -1,11 +1,18 @@
 import { useMemo, useState, type CSSProperties, type PointerEvent } from 'react'
 import {
   budgetAnnualSpending,
+  fireGap,
+  fireNumber,
   fireTarget,
   PERIODS_PER_YEAR,
   projectFoo,
+  realReturn,
+  spendingMultiple,
   WITHDRAWAL_RATES,
-  type Balances, type InvestedAccount, type ProjectionPoint, type SavingsPlan, type StepForecast } from '../engine'
+  yearsToFire,
+  type Balances, type InvestedAccount, type ProjectionPoint, type StepForecast } from '../engine'
+import rates from '../data/rates.json'
+import { useChartMarker } from '../marker'
 import { useDerived, useStore } from '../state'
 import { Button, Card, Grid, Hero, Num, Select, Toggle, usd, usdCompact } from '../ui'
 
@@ -13,7 +20,7 @@ type Scenario = 'foo' | 'pace'
 type SeriesKey = 'netWorth' | InvestedAccount | 'cash'
 
 const SCENARIOS: { id: Scenario; label: string }[] = [
-  { id: 'foo', label: 'Following the plan' },
+  { id: 'foo', label: 'Following the checklist' },
   { id: 'pace', label: 'Current allocations' },
 ]
 
@@ -30,9 +37,6 @@ const SERIES: { key: SeriesKey; label: string; color: string; width: number }[] 
 const W = 640
 const H = 300
 const PAD = { top: 12, right: 12, bottom: 28, left: 52 }
-
-/** Space the popover needs above the chart on phones. With less than this it goes below. */
-const POPOVER_ROOM = 200
 
 /** Slides the marker along the line from one point to the next. */
 const GLIDE = 'transition-transform duration-100 ease-out'
@@ -64,40 +68,30 @@ function Chart({
   /** FIRE target per point, in the chart's units, and the index where net worth first reaches it. */
   target?: { values: number[]; hit: number | null }
 }) {
-  const [hover, setHover] = useState<number | null>(null)
-  const [popoverBelow, setPopoverBelow] = useState(false)
   const n = points.length
   const { top, ticks } = niceMax(Math.max(...points.flatMap((p) => series.map((s) => value(p, s.key))), ...(target?.values ?? [])))
   const x = (i: number) => PAD.left + (n > 1 ? (i / (n - 1)) * (W - PAD.left - PAD.right) : 0)
   const y = (v: number) => H - PAD.bottom - (Math.min(top, Math.max(0, v)) / top) * (H - PAD.top - PAD.bottom)
   const path = (k: SeriesKey) => points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(value(p, k)).toFixed(1)}`).join('')
   const everyN = n > 32 ? 10 : 5
-  const h = hover !== null ? points[hover] : null
-
-  const showPointAt = (e: PointerEvent<SVGSVGElement>) => {
+  const indexAt = (e: PointerEvent<SVGSVGElement>) => {
     const box = e.currentTarget.getBoundingClientRect()
     const px = ((e.clientX - box.left) / box.width) * W
     const i = Math.round(((px - PAD.left) / (W - PAD.left - PAD.right)) * (n - 1))
-    setHover(Math.min(n - 1, Math.max(0, i)))
+    return Math.min(n - 1, Math.max(0, i))
   }
+  const { at, pinned, open, below, handlers } = useChartMarker(n, indexAt)
+  const h = at !== null ? points[at] : null
 
   return (
     <div className="relative">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         // pan-y leaves up and down swipes to the page and sideways drags to the chart
-        className="w-full touch-pan-y select-none [-webkit-touch-callout:none]"
+        className={`w-full touch-pan-y select-none [-webkit-touch-callout:none] ${pinned ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
         role="img"
         aria-label={label}
-        onPointerDown={(e) => {
-          // Keeps a finger drag going after it slides off the chart
-          if (e.pointerType !== 'mouse') e.currentTarget.setPointerCapture(e.pointerId)
-          setPopoverBelow(e.currentTarget.getBoundingClientRect().top < POPOVER_ROOM)
-          showPointAt(e)
-        }}
-        onPointerMove={showPointAt}
-        onPointerCancel={() => setHover(null)}
-        onPointerLeave={() => setHover(null)}
+        {...handlers}
       >
         {ticks.map((t) => (
           <g key={t}>
@@ -132,18 +126,20 @@ function Chart({
         {[...series].reverse().map((s) => (
           <path key={s.key} d={path(s.key)} fill="none" stroke={s.color} strokeWidth={s.width} strokeLinejoin="round" strokeLinecap="round" />
         ))}
-        {h && hover !== null && (
+        {h && at !== null && (
           <g>
-            <line y1={PAD.top} y2={H - PAD.bottom} stroke="var(--field)" strokeWidth="1" className={GLIDE} style={{ transform: `translateX(${x(hover)}px)` }} />
-            {series.map((s) => (
+            <line y1={PAD.top} y2={H - PAD.bottom} stroke="var(--field)" strokeWidth="1" className={GLIDE} style={{ transform: `translateX(${x(at)}px)` }} />
+            {/* Same stacking as the lines, with a bigger dot on the heavier ones */}
+            {[...series].reverse().map((s) => (
               <circle
                 key={s.key}
-                r="4"
+                r={s.width > 2 ? 7 : 4.5}
                 fill={s.color}
                 stroke="var(--card)"
                 strokeWidth="2"
-                className={GLIDE}
-                style={{ transform: `translate(${x(hover)}px, ${y(value(h, s.key))}px)` }}
+                // The drawing shrinks to fit a phone, so the dots are drawn larger there
+                className={`${GLIDE} ${s.width > 2 ? 'max-sm:[r:12px]' : 'max-sm:[r:7px]'}`}
+                style={{ transform: `translate(${x(at)}px, ${y(value(h, s.key))}px)` }}
               />
             ))}
           </g>
@@ -154,14 +150,14 @@ function Chart({
       </svg>
       {/* On phones the popover sits above the chart, clear of the finger. Shifting it by the same
           percentage as its position keeps it inside the chart from edge to edge. */}
-      {h && hover !== null && (
+      {h && at !== null && open && (
         <div
           className={`num pointer-events-none absolute z-10 w-max min-w-44 rounded-lg border border-line bg-card px-3 py-2 text-xs shadow-sm sm:top-2 ${
-            hover > n / 2 ? 'sm:right-[calc(102%-var(--at))]' : 'sm:left-[calc(var(--at)+2%)]'
+            at > n / 2 ? 'sm:right-[calc(102%-var(--at))]' : 'sm:left-[calc(var(--at)+2%)]'
           } max-sm:left-(--at) max-sm:max-w-full max-sm:-translate-x-(--at) max-sm:transition-[left,translate] max-sm:duration-100 max-sm:ease-out ${
-            popoverBelow ? 'max-sm:top-full' : 'max-sm:bottom-full'
+            below ? 'max-sm:top-full' : 'max-sm:bottom-full'
           }`}
-          style={{ '--at': `${(x(hover) / W) * 100}%` } as CSSProperties}
+          style={{ '--at': `${(x(at) / W) * 100}%` } as CSSProperties}
         >
           <p className="mb-1 font-medium">Age {h.age}</p>
           {series.map((s) => (
@@ -174,7 +170,7 @@ function Chart({
           {target && (
             <p className="mt-1 flex items-center gap-2 border-t border-line pt-1 whitespace-nowrap text-muted">
               FIRE target
-              <span className="ml-auto pl-4 font-medium">{usd(target.values[hover])}</span>
+              <span className="ml-auto pl-4 font-medium">{usd(target.values[at])}</span>
             </p>
           )}
         </div>
@@ -196,26 +192,12 @@ function when(step: StepForecast, age: number, retireAge: number): string {
 
 export function Projection() {
   const { state, setProjection, setFoo } = useStore()
-  const { tax, budget, savings, pay } = useDerived()
-  const { profile, foo, projection: s } = state
-  const [real, setReal] = useState(false)
+  const { tax, budget, pay, plan, tagged, savingsRate, householdIncome, fooInputs: foo } = useDerived()
+  const { profile, projection: s } = state
+  const [real, setReal] = useState(true)
   const [scenario, setScenario] = useState<Scenario>('foo')
 
-  // Savings line items drive the projection when they exist; otherwise fall back to the savings bucket.
-  const tagged = savings.cash + savings.roth + savings.brokerage + savings.hsa + savings.debt
-  const bucketAmount = budget.buckets.find((b) => b.id === 'savings')?.amount ?? 0
-  const plan: SavingsPlan = useMemo(
-    () =>
-      tagged > 0
-        ? { monthlySavings: tagged, current: savings }
-        : {
-            monthlySavings: Math.max(bucketAmount, foo.otherInvestingMonthly),
-            current: { cash: 0, roth: 0, brokerage: foo.otherInvestingMonthly, hsa: 0, debt: 0, other: 0 },
-          },
-    [tagged, savings, bucketAmount, foo.otherInvestingMonthly],
-  )
-
-  const result = useMemo(() => projectFoo(profile, foo, s, plan, tax), [profile, foo, s, plan, tax])
+  const result = useMemo(() => projectFoo(profile, foo, s, plan, tax, undefined, householdIncome), [profile, foo, s, plan, tax, householdIncome])
   const { points } = result
   const last = points[points.length - 1]
   const other: Scenario = scenario === 'foo' ? 'pace' : 'foo'
@@ -226,12 +208,17 @@ export function Projection() {
   const hasDebt = used('debt')
   const rows = points.filter((p, i) => i === 0 || i === points.length - 1 || p.age % 5 === 0)
   const diff = last[scenario].netWorth - last[other].netWorth
-  const million = result.millionAge[scenario]
+  const million = points.find((p) => value(p, 'netWorth') >= 1_000_000)?.age ?? null
   const name = SCENARIOS.find((x) => x.id === scenario)!.label
 
   const budgetSpending = Math.round(budgetAnnualSpending(budget))
   const spending = s.fireSpending ?? budgetSpending
-  const fire = fireTarget(points, scenario, spending, s.withdrawalPct)
+  const gap = fireGap(spending, s.fireIncome)
+  const fire = fireTarget(points, scenario, gap, s.withdrawalPct)
+  const rate = savingsRate ?? 0
+  const returnAfterInflation = realReturn(s.annualReturnPct, s.inflationPct)
+  const years = yearsToFire(rate, returnAfterInflation, s.withdrawalPct)
+  const yearsSavingMore = yearsToFire(rate + 0.1, returnAfterInflation, s.withdrawalPct)
   const hit = fire.crossing
   const fireLine = fire.target > 0 ? { values: points.map((_, i) => (real ? fire.target : fire.nominalTargets[i])), hit: hit?.index ?? null } : undefined
   const fireSummary =
@@ -274,8 +261,8 @@ export function Projection() {
         <Hero label={`${name} · net worth at age ${last.age}`} live>
           <p className="num mt-2 text-5xl font-semibold tracking-tighter">{usdCompact(adj(last[scenario].netWorth, last))}</p>
           <p className="num mt-2 text-sm text-muted">
-            {real ? "In today's dollars" : `About ${usdCompact(last[scenario].netWorth / last.deflator)} in today's dollars`} · {usdCompact(adj(Math.abs(diff), last))}{' '}
-            {diff >= 0 ? 'more' : 'less'} than {scenario === 'foo' ? 'your current allocations' : 'following the plan'} ({usdCompact(adj(last[other].netWorth, last))})
+            {real ? `In today's dollars, or ${usdCompact(last[scenario].netWorth)} in future dollars` : `In future dollars, or ${usdCompact(last[scenario].netWorth / last.deflator)} in today's dollars`} · {usdCompact(adj(Math.abs(diff), last))}{' '}
+            {diff >= 0 ? 'more' : 'less'} than {scenario === 'foo' ? 'your current allocations' : 'following the checklist'} ({usdCompact(adj(last[other].netWorth, last))})
             {million !== null && ` · first $1M at age ${million}`}
           </p>
         </Hero>
@@ -323,9 +310,16 @@ export function Projection() {
             <Select
               label="Safe withdrawal rate"
               value={String(s.withdrawalPct)}
-              options={WITHDRAWAL_RATES.map((r) => ({ value: String(r), label: `${r.toFixed(2)}%` }))}
-              hint="Per year"
+              options={WITHDRAWAL_RATES.map((r) => ({ value: String(r), label: `${r.toFixed(2)}% (${+spendingMultiple(r).toFixed(1)}x)` }))}
+              hint="4% means saving 25 times your spending"
               onChange={(v) => setProjection({ withdrawalPct: Number(v) })}
+            />
+            <Num
+              label="Other income then"
+              prefix="$"
+              value={s.fireIncome}
+              hint="Per year: side work, rent, pension"
+              onChange={(fireIncome) => setProjection({ fireIncome })}
             />
           </Grid>
           {s.fireSpending !== null && budgetSpending > 0 && Math.abs(s.fireSpending - budgetSpending) >= 1 && (
@@ -341,7 +335,16 @@ export function Projection() {
                 <dt>FIRE number</dt>
                 <dd className="text-right font-medium">
                   {usd(fire.target)}
-                  <span className="block text-xs font-normal text-muted">In today's dollars</span>
+                  <span className="block text-xs font-normal text-muted">
+                    {+spendingMultiple(s.withdrawalPct).toFixed(1)} times {usd(gap)}, in today's dollars
+                  </span>
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3 py-2">
+                <dt>Range</dt>
+                <dd className="text-right font-medium">
+                  {usdCompact(gap * 20)} to {usdCompact(gap * 30)}
+                  <span className="block text-xs font-normal text-muted">20 times if you can earn or cut back, 30 to be careful</span>
                 </dd>
               </div>
               <div className="flex justify-between gap-3 py-2">
@@ -361,10 +364,57 @@ export function Projection() {
               )}
             </dl>
           ) : (
-            <p className="mt-4 border-t border-line pt-3 text-sm text-muted">Enter what you expect to spend each year in retirement to see your FIRE number.</p>
+            <p className="mt-4 border-t border-line pt-3 text-sm text-muted">
+              {spending > 0 ? 'Your other income already covers your spending, so there is nothing left for savings to pay for.' : 'Enter what you expect to spend each year in retirement to see your FIRE number.'}
+            </p>
           )}
           <p className="mt-3 text-xs text-muted">
-            An estimate from your inputs: spending divided by the withdrawal rate, compared with projected net worth in today's dollars through age {last.age}.
+            An estimate from your inputs: spending minus other income, divided by the withdrawal rate, then compared with projected net worth in today's dollars through age {last.age}.
+          </p>
+        </Card>
+
+        <Card title="Getting to FIRE sooner">
+          <dl className="num divide-y divide-line text-sm">
+            <div className="flex justify-between gap-3 py-2">
+              <dt>
+                Savings rate
+                <span className="block text-xs text-muted">Share of take-home pay, with 401(k) and HSA added back</span>
+              </dt>
+              <dd className="text-right font-medium">{savingsRate !== null ? `${Math.round(rate * 100)}%` : 'Enter your salary'}</dd>
+            </div>
+            {savingsRate !== null && (
+              <div className="flex justify-between gap-3 py-2">
+                <dt>
+                  Time to FIRE at that rate
+                  <span className="block text-xs text-muted">Starting from zero and living on the rest</span>
+                </dt>
+                <dd className="text-right font-medium">{years === null ? 'Not at this rate' : `${Math.round(years)} years`}</dd>
+              </div>
+            )}
+            {savingsRate !== null && rate <= 0.9 && yearsSavingMore !== null && (
+              <div className="flex justify-between gap-3 py-2">
+                <dt>If you saved 10 points more</dt>
+                <dd className="text-right font-medium">{Math.round(yearsSavingMore)} years</dd>
+              </div>
+            )}
+            <div className="flex justify-between gap-3 py-2">
+              <dt>
+                Every $100 a month you stop spending
+                <span className="block text-xs text-muted">You need less, and you have more to invest</span>
+              </dt>
+              <dd className="text-right font-medium">{usd(fireNumber(1200, s.withdrawalPct))} less to save</dd>
+            </div>
+          </dl>
+          <p className="mt-3 text-xs text-muted">
+            Uses your {s.annualReturnPct}% return and {s.inflationPct}% inflation. Ideas from Mr. Money Mustache:{' '}
+            <a className="text-accent underline" href="https://www.mrmoneymustache.com/2012/01/13/the-shockingly-simple-math-behind-early-retirement/" target="_blank" rel="noreferrer">
+              savings rate<span className="sr-only"> (opens in a new tab)</span>
+            </a>{' '}
+            and{' '}
+            <a className="text-accent underline" href="https://www.mrmoneymustache.com/2012/05/29/how-much-do-i-need-for-retirement/" target="_blank" rel="noreferrer">
+              how much you need<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+            .
           </p>
         </Card>
 
@@ -425,7 +475,7 @@ export function Projection() {
             <Num label="401(k)" prefix="$" value={s.balances.k401} onChange={(v) => setBalance('k401', v)} />
             <Num label="IRA" prefix="$" value={s.balances.ira} hint="Roth and traditional" onChange={(v) => setBalance('ira', v)} />
             <Num label="Brokerage" prefix="$" value={s.balances.brokerage} onChange={(v) => setBalance('brokerage', v)} />
-            <Num label="Cash" prefix="$" value={foo.cash} hint="Same as Playbook savings" onChange={(cash) => setFoo({ cash })} />
+            <Num label="Cash" prefix="$" value={foo.cash} hint="Same as on Annual checklist" onChange={(cash) => setFoo({ cash })} />
             <Num label="HSA" prefix="$" value={s.balances.hsa} onChange={(v) => setBalance('hsa', v)} />
           </Grid>
         </Card>
@@ -443,8 +493,8 @@ export function Projection() {
           </dl>
           <p className="mt-3 text-[13px] text-muted">
             {tagged > 0
-              ? `Your savings line items total ${usd(result.monthlySavings)} a month. "Current allocations" keeps them where they go today; "Following the plan" sends the same ${usd(result.monthlySavings)} down the nine steps instead. Change them on the Budget tab.`
-              : `Using your budget's savings bucket (${usd(result.monthlySavings)} a month). Add savings line items on the Budget tab and pick where each one goes to see your real allocations.`}
+              ? `Your savings line items and brokerage contributions total ${usd(result.monthlySavings)} a month. "Current allocations" keeps them where they go today; "Following the checklist" sends the same ${usd(result.monthlySavings)} down the checklist instead. Change brokerage on the Annual checklist tab and the rest on Budget.`
+              : `Using your budget's savings bucket (${usd(result.monthlySavings)} a month). Set brokerage contributions on the Annual checklist tab, or add savings line items on the Budget tab and pick where each one goes to see your real allocations.`}
           </p>
         </Card>
 
@@ -452,9 +502,9 @@ export function Projection() {
           <Grid>
             <Num label="Retirement age" value={s.retireAge} max={100} hint={`You are ${profile.age}`} onChange={(retireAge) => setProjection({ retireAge })} />
             <Num label="Investment return" suffix="%" value={s.annualReturnPct} max={30} hint="Per year" onChange={(annualReturnPct) => setProjection({ annualReturnPct })} />
-            <Num label="Cash interest" suffix="%" value={s.cashReturnPct} max={30} hint="Per year" onChange={(cashReturnPct) => setProjection({ cashReturnPct })} />
+            <Num label="Cash interest" suffix="%" value={s.cashReturnPct} max={30} hint={`Per year. The average savings account pays ${rates.savingsAccount.value}%`} onChange={(cashReturnPct) => setProjection({ cashReturnPct })} />
             <Num label="Salary growth" suffix="%" value={s.salaryGrowthPct} max={30} hint="Per year" onChange={(salaryGrowthPct) => setProjection({ salaryGrowthPct })} />
-            <Num label="Inflation" suffix="%" value={s.inflationPct} max={30} hint="Per year" onChange={(inflationPct) => setProjection({ inflationPct })} />
+            <Num label="Inflation" suffix="%" value={s.inflationPct} max={30} hint={`Per year. Last 12 months: ${rates.inflation.value}%`} onChange={(inflationPct) => setProjection({ inflationPct })} />
             <Num
               label="Employer match"
               suffix="%"
@@ -466,7 +516,7 @@ export function Projection() {
           </Grid>
         </Card>
 
-        <Card title="When each step is complete" aside="Following the plan">
+        <Card title="When each step is complete" aside="Following the checklist">
           <ol className="divide-y divide-line text-sm">
             {result.steps.map((step) => (
               <li key={step.n} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
@@ -492,14 +542,14 @@ export function Projection() {
           <summary className="cursor-pointer font-medium">How this is calculated</summary>
           <ul className="mt-3 list-disc space-y-1.5 pl-5 text-muted">
             <li>
-              <strong className="font-medium text-ink">Following the plan</strong> sends {usd(result.monthlySavings)} a month (growing with salary) down the nine steps in order: deductible and emergency fund into cash, the match and employer plan into the 401(k), Roth IRA into the IRA, then brokerage up to 25% of gross, goals, low-interest debt. Anything left over goes to brokerage.
+              <strong className="font-medium text-ink">Following the checklist</strong> sends {usd(result.monthlySavings)} a month (growing with salary) down the nine steps in order: deductible and emergency fund into cash, the match and employer plan into the 401(k), Roth IRA into the IRA, then brokerage up to 25% of gross, goals, low-interest debt. Anything left over goes to brokerage.
             </li>
             <li>
               <strong className="font-medium text-ink">Current allocations</strong> keeps every contribution where it goes today. Amounts above an account's annual limit spill into brokerage.
             </li>
             <li>Both include payroll 401(k) and HSA contributions and the employer match. Debt minimums are assumed to come from the rest of your budget.</li>
             <li>
-              Investments return a constant {s.annualReturnPct}% a year, compounded monthly; cash earns {s.cashReturnPct}%. Real markets vary and can lose money.
+              Investments return a constant {s.annualReturnPct}% a year; cash earns {s.cashReturnPct}%. Real markets vary and can lose money.
             </li>
             <li>Contributions grow with salary. Limits, expenses, and the deductible rise with inflation.</li>
             <li>Bonus, RSUs, and ESPP are not added to contributions. Taxes on withdrawals, and the tax savings from extra pre-tax contributions, are ignored.</li>

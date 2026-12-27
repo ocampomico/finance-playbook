@@ -70,6 +70,20 @@ export function nextPayday(anchor: string, freq: PayFrequency, today: string): s
   return cur.upcoming ? cur.date : payDateAt(anchor, freq, cur.index + 1)
 }
 
+/** Pay dates from January 1 of today's year through today. */
+export function paychecksThisYear(anchor: string, freq: PayFrequency, today: string): number {
+  const cur = currentPayday(anchor, freq, today)
+  const year = today.slice(0, 4)
+  let count = 0
+  for (let n = cur.index; count < 60; n--) {
+    const date = payDateAt(anchor, freq, n)
+    if (date > today) continue
+    if (date.slice(0, 4) !== year) break
+    count++
+  }
+  return count
+}
+
 /**
  * Consecutive completed paydays, counting back from the most recent pay date.
  * An unfinished current payday does not break the streak.
@@ -121,5 +135,5 @@ export const DEFAULT_TEMPLATE: TemplateItem[] = [
   { id: 'savings', text: 'Transfer savings toward {step}', amountKey: 'savings' },
   { id: 'wants', text: 'Move the "wants" allocation to spending', amountKey: 'wants' },
   { id: 'debt', text: 'Make any extra debt payments', amountKey: 'none' },
-  { id: 'balances', text: 'Update balances in the Playbook', amountKey: 'none' },
+  { id: 'balances', text: 'Update balances on the Annual checklist tab', amountKey: 'none' },
 ]

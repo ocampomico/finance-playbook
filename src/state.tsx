@@ -3,7 +3,9 @@ import { getTaxYear, LATEST_TAX_YEAR } from './data/tax'
 import {
   calcExtras,
   calcTakeHome,
+  brokerageItems,
   savingsByDest,
+  DEFAULT_COMPARE,
   DEFAULT_PROJECTION,
   DEFAULT_TEMPLATE,
   evaluateFoo,
@@ -12,9 +14,11 @@ import {
   splitBudget,
   todayIso,
   type BudgetPlan,
+  type CompareSettings,
   type FooInputs,
   type PaydayRecord,
   type ProjectionSettings,
+  type SavingsPlan,
   type Profile,
   type TemplateItem,
 } from './engine'
@@ -29,7 +33,8 @@ export interface AppState {
   budget: BudgetPlan
   checklist: { template: TemplateItem[]; paydays: Record<string, PaydayRecord> }
   projection: ProjectionSettings
-  /** ISO date the FOO balances were last edited. */
+  compare: CompareSettings
+  /** ISO date the checklist balances were last edited. */
   balancesUpdatedAt: string | null
 }
 
@@ -84,6 +89,7 @@ export function defaultState(): AppState {
     },
     checklist: { template: DEFAULT_TEMPLATE, paydays: {} },
     projection: DEFAULT_PROJECTION,
+    compare: DEFAULT_COMPARE,
     balancesUpdatedAt: null,
   }
 }
@@ -133,7 +139,13 @@ function hydrateProjection(raw: unknown): ProjectionSettings {
   const balances = { ...DEFAULT_PROJECTION.balances, ...(typeof currentInvested === 'number' ? { k401: currentInvested } : {}), ...rest.balances }
   // Saves from before the FIRE target have neither field and pick up the defaults.
   const fireSpending = typeof rest.fireSpending === 'number' && rest.fireSpending >= 0 ? rest.fireSpending : null
-  return { ...DEFAULT_PROJECTION, ...rest, balances, fireSpending, withdrawalPct: normalizeWithdrawalPct(rest.withdrawalPct) }
+  const fireIncome = typeof rest.fireIncome === 'number' && rest.fireIncome >= 0 ? rest.fireIncome : 0
+  return { ...DEFAULT_PROJECTION, ...rest, balances, fireSpending, fireIncome, withdrawalPct: normalizeWithdrawalPct(rest.withdrawalPct) }
+}
+
+/** Saved payday lists keep their own copy of the text, so the tab's old name is swapped here. */
+function renameTab(items: TemplateItem[]): TemplateItem[] {
+  return items.map((t) => (t.text === 'Update balances in the Playbook' ? { ...t, text: 'Update balances on the Annual checklist tab' } : t))
 }
 
 /** Merge untrusted saved or imported data over defaults, section by section. */
@@ -161,10 +173,14 @@ export function hydrate(raw: unknown): AppState {
       savedSplits: Array.isArray(r.budget?.savedSplits) ? r.budget.savedSplits.filter((s) => Array.isArray(s) && s.length === 3) : [],
     },
     checklist: {
-      template: Array.isArray(r.checklist?.template) ? r.checklist.template : d.checklist.template,
+      template: Array.isArray(r.checklist?.template) ? renameTab(r.checklist.template) : d.checklist.template,
       paydays: r.checklist?.paydays && typeof r.checklist.paydays === 'object' ? r.checklist.paydays : {},
     },
     projection: hydrateProjection(r.projection),
+    compare: {
+      state: typeof r.compare?.state === 'string' ? r.compare.state : null,
+      householdIncome: typeof r.compare?.householdIncome === 'number' && r.compare.householdIncome > 0 ? r.compare.householdIncome : null,
+    },
     balancesUpdatedAt: typeof r.balancesUpdatedAt === 'string' ? r.balancesUpdatedAt : null,
   }
 }
@@ -184,10 +200,11 @@ interface Store {
   state: AppState
   update: (fn: Updater) => void
   setProfile: (patch: Partial<Profile>) => void
-  /** Patch FOO inputs and stamp the "balances updated" date. */
+  /** Patch checklist inputs and stamp the "balances updated" date. */
   setFoo: (patch: Partial<FooInputs>) => void
   setBudget: (patch: Partial<BudgetPlan>) => void
   setProjection: (patch: Partial<ProjectionSettings>) => void
+  setCompare: (patch: Partial<CompareSettings>) => void
   replace: (s: AppState) => void
   reset: () => void
 }
@@ -214,6 +231,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setFoo: (patch) => update((s) => ({ ...s, foo: { ...s.foo, ...patch }, balancesUpdatedAt: todayIso() })),
       setBudget: (patch) => update((s) => ({ ...s, budget: { ...s.budget, ...patch } })),
       setProjection: (patch) => update((s) => ({ ...s, projection: { ...s.projection, ...patch } })),
+      setCompare: (patch) => update((s) => ({ ...s, compare: { ...s.compare, ...patch } })),
       replace: (s) => setState(s),
       reset: () => {
         try {
@@ -245,12 +263,34 @@ export function useDerived() {
     const extras = calcExtras(state.profile, tax)
     const budget = splitBudget(state.budget, pay.net / 12)
     // Savings line items, when tagged, are the source of truth for investing outside payroll.
-    const savings = savingsByDest(state.budget)
-    const taggedInvesting = savings.roth + savings.brokerage + savings.hsa
-    const fooInputs = taggedInvesting > 0 ? { ...state.foo, otherInvestingMonthly: taggedInvesting } : state.foo
-    const foo = evaluateFoo(state.profile, fooInputs, tax)
+    const itemized = savingsByDest(state.budget)
+    const tagged = itemized.roth + itemized.brokerage + itemized.hsa + itemized.cash + itemized.debt
+    // Brokerage money typed in on its own counts along with the line items, unless one covers it.
+    const brokerage = brokerageItems(state.budget).length > 0 ? itemized.brokerage : state.foo.otherInvestingMonthly
+    const savings = { ...itemized, brokerage }
+    // Left blank, monthly expenses follow the budget: its needs items, or the needs share without any.
+    const needs = budget.buckets.find((b) => b.id === 'needs')
+    const budgetExpenses = Math.round(needs?.assigned || needs?.amount || 0)
+    const fooInputs: FooInputs = {
+      ...state.foo,
+      otherInvestingMonthly: savings.roth + savings.brokerage + savings.hsa,
+      monthlyExpenses: state.foo.monthlyExpenses || budgetExpenses,
+    }
+    const householdIncome = state.compare.householdIncome ?? undefined
+    const foo = evaluateFoo(state.profile, fooInputs, tax, householdIncome)
+
+    // Savings line items drive the projection when they exist; otherwise fall back to the savings bucket.
+    const bucketAmount = budget.buckets.find((b) => b.id === 'savings')?.amount ?? 0
+    const plan: SavingsPlan =
+      tagged > 0
+        ? { monthlySavings: savings.roth + savings.brokerage + savings.hsa + savings.cash + savings.debt, current: savings }
+        : { monthlySavings: Math.max(bucketAmount, savings.brokerage), current: savings }
+    // Take-home with pre-tax savings added back, and the share of it that gets saved.
+    const payrollSaving = pay.k401Annual + pay.hsaAnnual
+    const available = budget.takeHome * 12 + payrollSaving
+    const savingsRate = available > 0 ? Math.min(1, (plan.monthlySavings * 12 + payrollSaving) / available) : null
     const current = foo.steps.find((s) => s.n === foo.currentStep) ?? null
-    return { tax, pay, extras, foo, fooInputs, budget, savings, taggedInvesting, current }
+    return { tax, pay, extras, foo, fooInputs, budget, savings, tagged, current, plan, savingsRate, budgetExpenses, householdIncome }
   }, [state])
 }
 

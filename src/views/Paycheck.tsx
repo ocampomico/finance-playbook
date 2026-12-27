@@ -24,7 +24,7 @@ function Row({ label, annual, periods, strong, minus }: { label: string; annual:
   )
 }
 
-export function Paycheck({ goTo }: { goTo: (tab: 'playbook') => void }) {
+export function Paycheck({ goTo }: { goTo: (tab: 'checklist') => void }) {
   const { state, setProfile } = useStore()
   const { pay, tax, extras } = useDerived()
   const hasExtras = extras.bonus.gross > 0 || extras.rsu.gross > 0 || extras.espp.contribution > 0
@@ -61,7 +61,7 @@ export function Paycheck({ goTo }: { goTo: (tab: 'playbook') => void }) {
               { value: 'monthly', label: 'Monthly (12)' },
             ]}
           />
-          <DateField label="Next pay date" value={p.nextPayDate} onChange={(nextPayDate) => setProfile({ nextPayDate })} hint="Anchors the payday checklist" />
+          <DateField label="Next pay date" value={p.nextPayDate} onChange={(nextPayDate) => setProfile({ nextPayDate })} hint="Sets the dates in Payday routine" />
           <Select<FilingStatus>
             label="Filing status"
             value={p.filingStatus}
@@ -285,8 +285,8 @@ export function Paycheck({ goTo }: { goTo: (tab: 'playbook') => void }) {
           </p>
         </Card>
       )}
-      <Button variant="primary" onClick={() => goTo('playbook')}>
-        See where I am in the order of operations →
+      <Button variant="primary" onClick={() => goTo('checklist')}>
+        See my annual checklist →
       </Button>
       </div>
     </div>

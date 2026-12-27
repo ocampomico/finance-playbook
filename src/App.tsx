@@ -3,24 +3,30 @@ import { StoreProvider, useStore } from './state'
 import { ThemeSwitch } from './theme'
 import { Disclaimer } from './ui'
 import { Budget } from './views/Budget'
+import { Checklist } from './views/Checklist'
+import { Compare } from './views/Compare'
 import { Data } from './views/Data'
 import { Paycheck } from './views/Paycheck'
 import { Payday } from './views/Payday'
-import { Playbook } from './views/Playbook'
 import { Projection } from './views/Projection'
 
 const TABS = [
   { id: 'pay', label: 'Paycheck', blurb: 'What you take home after taxes and deductions.' },
-  { id: 'playbook', label: 'Playbook', blurb: 'Where you are in the order of operations, and what your next dollar should do.' },
+  { id: 'checklist', label: 'Annual checklist', blurb: 'What to do with your money, in order, and where your next dollar should go.' },
   { id: 'budget', label: 'Budget', blurb: 'Your monthly take-home, split by percentage.' },
-  { id: 'payday', label: 'Payday', blurb: 'Move money the same way every time you get paid.' },
-  { id: 'projection', label: 'Projection', blurb: 'How much you could have, and by what age, if you follow the plan.' },
+  { id: 'projection', label: 'Projection', blurb: 'How much you could have, and by what age, if you follow the checklist.' },
+  { id: 'compare', label: 'Compare', blurb: 'How your numbers look next to your state, your age group, and the country.' },
+  { id: 'payday', label: 'Payday routine', blurb: 'Move money the same way every time you get paid.' },
   { id: 'data', label: 'Data', blurb: 'Export, import, or delete your data, and see the tax tables in use.' },
 ] as const
 
 export type TabId = (typeof TABS)[number]['id']
 
-const tabFromHash = (): TabId => TABS.find((t) => `#${t.id}` === window.location.hash)?.id ?? 'pay'
+const tabFromHash = (): TabId => {
+  // The checklist used to live at #playbook, and old links still point there.
+  const id = window.location.hash.replace(/^#playbook$/, '#checklist')
+  return TABS.find((t) => `#${t.id}` === id)?.id ?? 'pay'
+}
 
 /** Erases everything stored in this browser, after an inline confirmation. */
 function ResetData() {
@@ -130,7 +136,7 @@ export default function App() {
                         e.preventDefault()
                         goTo(t.id)
                       }}
-                      className={`flex min-h-14 items-center justify-center border-t-2 text-[11px] lg:min-h-0 lg:justify-start lg:rounded-lg lg:border-0 lg:px-3 lg:py-2 lg:text-sm ${
+                      className={`flex min-h-14 items-center justify-center border-t-2 text-center text-[11px] leading-tight max-[359px]:text-[9px] lg:min-h-0 lg:justify-start lg:text-left lg:rounded-lg lg:border-0 lg:px-3 lg:py-2 lg:text-sm ${
                         on ? 'border-ink font-semibold text-ink lg:bg-accent-soft lg:font-medium' : 'border-transparent text-muted hover:text-ink'
                       }`}
                     >
@@ -156,10 +162,11 @@ export default function App() {
             </header>
 
             {tab === 'pay' && <Paycheck goTo={goTo} />}
-            {tab === 'playbook' && <Playbook goTo={goTo} />}
+            {tab === 'checklist' && <Checklist goTo={goTo} />}
             {tab === 'budget' && <Budget />}
             {tab === 'payday' && <Payday />}
             {tab === 'projection' && <Projection />}
+            {tab === 'compare' && <Compare goTo={goTo} />}
             {tab === 'data' && <Data />}
           </main>
 

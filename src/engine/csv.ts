@@ -52,7 +52,7 @@ const round = (n: number, digits = 2) => {
   return Math.round(n * f) / f
 }
 
-export function playbookCsv(result: FooResult): string {
+export function stepsCsv(result: FooResult): string {
   const header = ['Step', 'Title', 'Status', 'Current step', 'Progress %', 'Unit', 'Amount so far', 'Target', 'Remaining', 'Detail', 'Next action']
   const rows = result.steps.map((s) => {
     const a = s.amounts

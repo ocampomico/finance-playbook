@@ -13,10 +13,11 @@ Everything runs in the browser. The app has no backend and makes no network requ
 ## Tabs
 
 - **Paycheck**: take-home pay from salary after federal tax, FICA, California tax and SDI, and deductions. Bonus, RSUs, and ESPP are estimated separately.
-- **Playbook**: progress through a nine-step order of operations, with the next action and a dollar amount. Export the steps, their status, and amounts as CSV.
+- **Annual checklist**: nine money steps in order, with progress on each, the next action, and a dollar amount. Export the steps, their status, and amounts as CSV.
 - **Budget**: split take-home by percentage (presets or saved custom splits), add line items, see what is left to allocate. Export line items as CSV.
-- **Payday**: a checklist for each pay date with amounts filled in, a streak, and history.
-- **Projection**: balances by account and age, following the plan versus current allocations. A FIRE target (retirement spending divided by a 3 to 5% withdrawal rate) is drawn on the chart, with the age it is first reached.
+- **Projection**: balances by account and age, following the checklist versus current allocations. A FIRE target (retirement spending minus other income, divided by a 3 to 5% withdrawal rate) is drawn on the chart, with the age it is first reached. Also shows your savings rate, the years to FIRE at that rate, and how much less you need for every $100 a month you stop spending. The FIRE math follows Mr. Money Mustache's posts on [savings rate](https://www.mrmoneymustache.com/2012/01/13/the-shockingly-simple-math-behind-early-retirement/) and [how much you need](https://www.mrmoneymustache.com/2012/05/29/how-much-do-i-need-for-retirement/).
+- **Compare**: household income, net worth without the home, retirement accounts, cash, and savings rate next to the state, US, and age group medians. Figures come from the Census Bureau and the Bureau of Economic Analysis.
+- **Payday routine**: a checklist for each pay date with amounts filled in, a streak, and history.
 - **Data**: JSON export and import, loading sample data, deleting everything, and the tax tables in use with their sources.
 
 ## Local development
@@ -43,13 +44,13 @@ The screenshot above was taken at 1280x800 with Playwright after clicking "Load 
 
 ## Structure
 
-- `src/engine/`: pure TypeScript calculation engine (tax, order of operations, budget, checklist, projection, FIRE target, CSV export). No UI imports; covered by `engine.test.ts`, `csv.test.ts` and `fire.test.ts`.
+- `src/engine/`: pure TypeScript calculation engine (tax, annual checklist, budget, payday routine, projection, FIRE target, CSV export). No UI imports; covered by `engine.test.ts`, `csv.test.ts` and `fire.test.ts`.
 - `src/data/tax/<year>/`: versioned tax tables and contribution limits as JSON, each with a source and an "as of" date. A yearly update is a data change.
+- `src/data/benchmarks.json`: Census medians by state and age, updated by hand once a year.
+- `src/data/rates.json`: US savings rate, inflation, and savings account interest from FRED. `scripts/update-rates.mjs` refreshes it before each build and keeps the committed copy if the download fails.
 - `src/views/`: one file per tab.
 - `src/state.tsx`: app state, persistence, and derived values.
 
 ## Notes
 
 Results are estimates for planning, not tax, legal, or investment advice. The California 2026 brackets are estimated until the Franchise Tax Board publishes the final schedule; see `src/data/tax/2026/CA.json`.
-
-Not affiliated with or endorsed by The Money Guy Show.
