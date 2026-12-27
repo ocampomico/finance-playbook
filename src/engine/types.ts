@@ -143,7 +143,7 @@ export interface ExtrasResult {
   marginalStateRate: number
 }
 
-// ---------- FOO ----------
+// ---------- Annual checklist ----------
 
 export type DebtKind = 'consumer' | 'car' | 'student' | 'mortgage' | 'other'
 
@@ -180,7 +180,7 @@ export interface FooInputs {
   hsaCoverage: 'none' | 'self' | 'family'
   hsaYtd: number
   k401Ytd: number
-  /** Monthly investing outside payroll (Roth IRA, brokerage). */
+  /** Monthly brokerage contributions, used unless the budget has line items for them. */
   otherInvestingMonthly: number
   debts: Debt[]
   goals: Goal[]
@@ -265,13 +265,13 @@ export interface BudgetResult {
   buckets: BucketResult[]
 }
 
-// ---------- Payday checklist ----------
+// ---------- Payday routine ----------
 
 export type AmountKey = 'none' | 'net' | 'needs' | 'wants' | 'savings' | 'k401' | 'hsa' | 'custom'
 
 export interface TemplateItem {
   id: string
-  /** `{step}` is replaced with the current FOO step. */
+  /** `{step}` is replaced with the current checklist step. */
   text: string
   amountKey: AmountKey
   customAmount?: number

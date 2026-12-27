@@ -1,8 +1,7 @@
-import { STEP_STATUS_LABEL, csvFilename, playbookCsv, type Debt, type DebtKind, type Goal, type StepResult, type StepStatus } from '../engine'
+import { STEP_STATUS_LABEL, csvFilename, iraLimit, k401Limit, paychecksThisYear, rothLimit, stepsCsv, todayIso, type Debt, type DebtKind, type Goal, type StepResult, type StepStatus } from '../engine'
+import { BrokerageField } from '../fields'
 import { newId, sampleState, useDerived, useStore } from '../state'
 import { Button, Card, Grid, Num, Progress, Select, Text, Toggle, downloadText, formatDate, usd } from '../ui'
-
-const FOO_GUIDE = 'https://moneyguy.com/?p=24602'
 
 const STATUS: Record<StepStatus, { label: string; icon: string; cls: string }> = {
   done: { label: STEP_STATUS_LABEL.done, icon: '✓', cls: 'bg-accent text-on-accent' },
@@ -50,9 +49,6 @@ function StepRow({ step, current }: { step: StepResult; current: boolean }) {
           <p>{step.explain}</p>
           {step.action && <p className="font-medium">Next: {step.action}</p>}
           {step.note && <p className="text-muted">{step.note}</p>}
-          <a className="inline-block text-accent underline" href={FOO_GUIDE} target="_blank" rel="noreferrer">
-            Source guide<span className="sr-only"> for {step.title} (opens in a new tab)</span>
-          </a>
         </div>
       </details>
     </li>
@@ -67,10 +63,19 @@ const DEBT_KINDS: { value: DebtKind; label: string }[] = [
   { value: 'other', label: 'Other' },
 ]
 
-export function Playbook({ goTo }: { goTo: (tab: 'pay') => void }) {
+export function Checklist({ goTo }: { goTo: (tab: 'pay') => void }) {
   const { state, setFoo, setProfile, replace } = useStore()
-  const { foo: result, current, tax, taggedInvesting } = useDerived()
+  const { foo: result, current, tax, pay, budgetExpenses, householdIncome } = useDerived()
   const { foo, profile } = state
+  const rothMax = rothLimit(profile, tax, householdIncome)
+  const rothFull = iraLimit(profile.age, tax)
+  const paychecks = paychecksThisYear(profile.nextPayDate, profile.payFrequency, todayIso())
+  const canEstimate = paychecks > 0 && (pay.k401Annual > 0 || pay.hsaAnnual > 0)
+  const estimateYtd = () =>
+    setFoo({
+      k401Ytd: Math.min(k401Limit(profile.age, tax), Math.round((pay.k401Annual / pay.periods) * paychecks)),
+      ...(foo.hsaCoverage !== 'none' && { hsaYtd: Math.round((pay.hsaAnnual / pay.periods) * paychecks) }),
+    })
 
   const patchDebt = (id: string, patch: Partial<Debt>) =>
     setFoo({
@@ -113,7 +118,7 @@ export function Playbook({ goTo }: { goTo: (tab: 'pay') => void }) {
           </>
         ) : (
           <>
-            <p className="text-xs font-medium tracking-wider text-muted uppercase">All nine steps</p>
+            <p className="text-xs font-medium tracking-wider text-muted uppercase">Annual checklist</p>
             <h2 className="mt-2 text-3xl font-semibold tracking-tight">Done. Keep going.</h2>
             <p className="mt-2">Every step is complete or not applicable. Revisit when your numbers change.</p>
           </>
@@ -133,7 +138,7 @@ export function Playbook({ goTo }: { goTo: (tab: 'pay') => void }) {
       )}
 
       <Card
-        title="The nine steps"
+        title="The steps"
         aside={state.balancesUpdatedAt ? `Balances updated ${formatDate(state.balancesUpdatedAt, { month: 'short', day: 'numeric' })}` : 'Balances not entered yet'}
       >
         <ol className="space-y-1.5">
@@ -143,7 +148,7 @@ export function Playbook({ goTo }: { goTo: (tab: 'pay') => void }) {
         </ol>
         <p className="mt-3 text-xs text-muted">Tap a step for the explanation and next action. Status is shown as text and icon, not color alone.</p>
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Button onClick={() => downloadText(csvFilename(new Date()), playbookCsv(result))}>Export steps as CSV</Button>
+          <Button onClick={() => downloadText(csvFilename(new Date()), stepsCsv(result))}>Export steps as CSV</Button>
           <span className="text-xs text-muted">Status and amounts for all nine steps</span>
         </div>
       </Card>
@@ -155,7 +160,7 @@ export function Playbook({ goTo }: { goTo: (tab: 'pay') => void }) {
         <Grid>
           <Num label="Liquid savings" prefix="$" value={foo.cash} onChange={(cash) => setFoo({ cash })} />
           <Num label="Highest deductible" prefix="$" value={foo.highestDeductible} onChange={(highestDeductible) => setFoo({ highestDeductible })} />
-          <Num label="Monthly expenses" prefix="$" value={foo.monthlyExpenses} onChange={(monthlyExpenses) => setFoo({ monthlyExpenses })} />
+          <Num label="Monthly expenses" prefix="$" value={foo.monthlyExpenses || budgetExpenses} hint={foo.monthlyExpenses ? (budgetExpenses ? `Clear to use your budget: ${usd(budgetExpenses)}` : undefined) : budgetExpenses ? "From your budget's needs" : undefined} onChange={(monthlyExpenses) => setFoo({ monthlyExpenses })} />
           <Num
             label="Months of expenses"
             value={foo.emergencyMonths}
@@ -178,18 +183,35 @@ export function Playbook({ goTo }: { goTo: (tab: 'pay') => void }) {
               label="401(k) this year"
               prefix="$"
               value={foo.k401Ytd}
-              hint={`${tax.year} limit ${usd(tax.limits.k401.limit)}`}
+              hint={`Your ${tax.year} limit ${usd(k401Limit(profile.age, tax))}`}
               onChange={(k401Ytd) => setFoo({ k401Ytd })}
             />
           </Grid>
-          <Toggle label="I can contribute to a Roth IRA" checked={foo.rothEligible} onChange={(rothEligible) => setFoo({ rothEligible })} />
+          {canEstimate && (
+            <Button onClick={estimateYtd}>
+              Fill in this year from {paychecks} {paychecks === 1 ? 'paycheck' : 'paychecks'}
+            </Button>
+          )}
+          <div>
+            <Toggle label="Count a Roth IRA" checked={foo.rothEligible} onChange={(rothEligible) => setFoo({ rothEligible })} />
+            {foo.rothEligible && profile.salary > 0 && (
+              <p className="text-xs text-muted">
+                {rothMax === rothFull
+                  ? `At your income you can put in the full ${usd(rothFull)} for ${tax.year}.`
+                  : rothMax > 0
+                    ? `At your income the ${tax.year} limit drops to ${usd(rothMax)}.`
+                    : `Your income is over the ${tax.year} limit for putting money straight into a Roth IRA, so it is left out of the checklist.`}
+                {profile.filingStatus === 'mfj' && householdIncome === undefined && ' Add your household income on the Compare tab to include a spouse.'}
+              </p>
+            )}
+          </div>
           <Grid>
             {foo.rothEligible && (
               <Num
                 label="Roth IRA this year"
                 prefix="$"
                 value={foo.rothYtd}
-                hint={`${tax.year} limit ${usd(tax.limits.ira.limit)}`}
+                hint={`Your ${tax.year} limit ${usd(rothMax)}`}
                 onChange={(rothYtd) => setFoo({ rothYtd })}
               />
             )}
@@ -213,21 +235,7 @@ export function Playbook({ goTo }: { goTo: (tab: 'pay') => void }) {
                 onChange={(hsaYtd) => setFoo({ hsaYtd })}
               />
             )}
-            {taggedInvesting > 0 ? (
-              <div className="min-w-0">
-                <p className="mb-1.5 text-[13px] font-medium text-muted">Other investing</p>
-                <p className="num flex h-10 items-center text-[15px] font-medium">{usd(taggedInvesting)}</p>
-                <p className="mt-1 text-xs text-muted">Per month, from Budget line items</p>
-              </div>
-            ) : (
-              <Num
-                label="Other investing"
-                prefix="$"
-                value={foo.otherInvestingMonthly}
-                hint="Per month: IRA, brokerage"
-                onChange={(otherInvestingMonthly) => setFoo({ otherInvestingMonthly })}
-              />
-            )}
+            <BrokerageField />
           </Grid>
         </div>
       </Card>

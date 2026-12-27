@@ -82,7 +82,7 @@ export function Payday() {
         <h2 className="mt-2 text-3xl font-semibold tracking-tight">{formatDate(cur.date, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
         <p className="num mt-2 text-sm text-muted">
           {cur.upcoming
-            ? `In ${daysBetween(today, cur.date)} day${daysBetween(today, cur.date) === 1 ? '' : 's'}. The checklist unlocks on payday.`
+            ? `In ${daysBetween(today, cur.date)} day${daysBetween(today, cur.date) === 1 ? '' : 's'}. The list unlocks on payday.`
             : `${doneCount} of ${items.length} done · next payday ${formatDate(next)}`}
         </p>
         <p className="num mt-1 text-sm text-muted">
@@ -91,8 +91,8 @@ export function Payday() {
         </p>
       </section>
 
-      <Card title="Checklist" aside={complete ? '✓ Complete' : `${doneCount}/${items.length}`}>
-        <Progress value={items.length ? doneCount / items.length : 0} label="Checklist progress" />
+      <Card title="This payday" aside={complete ? '✓ Complete' : `${doneCount}/${items.length}`}>
+        <Progress value={items.length ? doneCount / items.length : 0} label="This payday, progress" />
         <ul className="mt-3 divide-y divide-line">
           {items.map((item) => {
             const checked = Boolean(record.done[item.id])
@@ -120,7 +120,7 @@ export function Payday() {
       </div>
 
       <div className="space-y-4">
-      <Card title="Edit checklist">
+      <Card title="Edit routine">
         <details>
           <summary className="cursor-pointer text-sm font-semibold">Add, edit, reorder, or remove items</summary>
           <p className="mt-2 text-xs text-muted">

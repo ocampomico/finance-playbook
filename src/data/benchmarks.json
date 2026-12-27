@@ -1,0 +1,436 @@
+{
+ "wealth": {
+  "year": 2024,
+  "source": "Census Bureau, Survey of Income and Program Participation",
+  "sourceUrl": "https://www.census.gov/data/tables/2024/demo/wealth/state-wealth-asset-ownership.html"
+ },
+ "income": {
+  "year": 2025,
+  "source": "Census Bureau, American Community Survey, tables B19013 and B19049",
+  "sourceUrl": "https://www.census.gov/programs-surveys/acs"
+ },
+ "us": {
+  "netWorth": 64810,
+  "cash": 10100,
+  "retirement": 89150,
+  "income": 84780
+ },
+ "ages": [
+  {
+   "from": 0,
+   "to": 34,
+   "netWorth": 22870,
+   "cash": 8008,
+   "retirement": 25000
+  },
+  {
+   "from": 35,
+   "to": 44,
+   "netWorth": 55390,
+   "cash": 9000,
+   "retirement": 79300
+  },
+  {
+   "from": 45,
+   "to": 54,
+   "netWorth": 83200,
+   "cash": 8800,
+   "retirement": 96900
+  },
+  {
+   "from": 55,
+   "to": 64,
+   "netWorth": 105200,
+   "cash": 11000,
+   "retirement": 150000
+  },
+  {
+   "from": 65,
+   "to": null,
+   "netWorth": 108500,
+   "cash": 14000,
+   "retirement": 198000
+  }
+ ],
+ "incomeByAge": [
+  {
+   "from": 0,
+   "to": 24,
+   "income": 47638
+  },
+  {
+   "from": 25,
+   "to": 44,
+   "income": 96184
+  },
+  {
+   "from": 45,
+   "to": 64,
+   "income": 103430
+  },
+  {
+   "from": 65,
+   "to": null,
+   "income": 61989
+  }
+ ],
+ "states": {
+  "AL": {
+   "name": "Alabama",
+   "income": 67663,
+   "netWorth": 29120,
+   "cash": 4200,
+   "retirement": 25200
+  },
+  "AK": {
+   "name": "Alaska",
+   "income": 95220,
+   "netWorth": null,
+   "cash": null,
+   "retirement": null
+  },
+  "AZ": {
+   "name": "Arizona",
+   "income": 82940,
+   "netWorth": 84140,
+   "cash": 14000,
+   "retirement": 77700
+  },
+  "AR": {
+   "name": "Arkansas",
+   "income": 65588,
+   "netWorth": 17520,
+   "cash": 3000,
+   "retirement": 72700
+  },
+  "CA": {
+   "name": "California",
+   "income": 102159,
+   "netWorth": 88080,
+   "cash": 15600,
+   "retirement": 99600
+  },
+  "CO": {
+   "name": "Colorado",
+   "income": 99729,
+   "netWorth": 125200,
+   "cash": 15200,
+   "retirement": 182000
+  },
+  "CT": {
+   "name": "Connecticut",
+   "income": 100056,
+   "netWorth": 115500,
+   "cash": 18000,
+   "retirement": 130000
+  },
+  "DE": {
+   "name": "Delaware",
+   "income": 92520,
+   "netWorth": null,
+   "cash": null,
+   "retirement": null
+  },
+  "DC": {
+   "name": "District of Columbia",
+   "income": 109505,
+   "netWorth": null,
+   "cash": null,
+   "retirement": null
+  },
+  "FL": {
+   "name": "Florida",
+   "income": 80846,
+   "netWorth": 47880,
+   "cash": 8500,
+   "retirement": 65000
+  },
+  "GA": {
+   "name": "Georgia",
+   "income": 81847,
+   "netWorth": 56650,
+   "cash": 6100,
+   "retirement": 73300
+  },
+  "HI": {
+   "name": "Hawaii",
+   "income": 105013,
+   "netWorth": 218000,
+   "cash": 27000,
+   "retirement": 132000
+  },
+  "ID": {
+   "name": "Idaho",
+   "income": 84234,
+   "netWorth": 99880,
+   "cash": 11280,
+   "retirement": 132000
+  },
+  "IL": {
+   "name": "Illinois",
+   "income": 86676,
+   "netWorth": 82000,
+   "cash": 13900,
+   "retirement": 119000
+  },
+  "IN": {
+   "name": "Indiana",
+   "income": 74516,
+   "netWorth": 64320,
+   "cash": 7000,
+   "retirement": 80000
+  },
+  "IA": {
+   "name": "Iowa",
+   "income": 76483,
+   "netWorth": 50880,
+   "cash": 8790,
+   "retirement": 117400
+  },
+  "KS": {
+   "name": "Kansas",
+   "income": 77824,
+   "netWorth": 70400,
+   "cash": 8005,
+   "retirement": 56000
+  },
+  "KY": {
+   "name": "Kentucky",
+   "income": 66447,
+   "netWorth": 32410,
+   "cash": 6080,
+   "retirement": 70000
+  },
+  "LA": {
+   "name": "Louisiana",
+   "income": 65139,
+   "netWorth": 25690,
+   "cash": 6000,
+   "retirement": 80000
+  },
+  "ME": {
+   "name": "Maine",
+   "income": 81760,
+   "netWorth": 131300,
+   "cash": 11500,
+   "retirement": null
+  },
+  "MD": {
+   "name": "Maryland",
+   "income": 107700,
+   "netWorth": 164500,
+   "cash": 20400,
+   "retirement": 124600
+  },
+  "MA": {
+   "name": "Massachusetts",
+   "income": 106539,
+   "netWorth": 124100,
+   "cash": 19950,
+   "retirement": 140000
+  },
+  "MI": {
+   "name": "Michigan",
+   "income": 75832,
+   "netWorth": 61100,
+   "cash": 11950,
+   "retirement": 91000
+  },
+  "MN": {
+   "name": "Minnesota",
+   "income": 92297,
+   "netWorth": 116800,
+   "cash": 15000,
+   "retirement": 133600
+  },
+  "MS": {
+   "name": "Mississippi",
+   "income": 59346,
+   "netWorth": 15200,
+   "cash": 4255,
+   "retirement": 50000
+  },
+  "MO": {
+   "name": "Missouri",
+   "income": 75485,
+   "netWorth": 43680,
+   "cash": 6800,
+   "retirement": 60000
+  },
+  "MT": {
+   "name": "Montana",
+   "income": 77099,
+   "netWorth": 63800,
+   "cash": 6030,
+   "retirement": 115800
+  },
+  "NE": {
+   "name": "Nebraska",
+   "income": 81614,
+   "netWorth": 135000,
+   "cash": 11940,
+   "retirement": null
+  },
+  "NV": {
+   "name": "Nevada",
+   "income": 85198,
+   "netWorth": 28000,
+   "cash": 10030,
+   "retirement": 96000
+  },
+  "NH": {
+   "name": "New Hampshire",
+   "income": 106759,
+   "netWorth": 128900,
+   "cash": 8925,
+   "retirement": null
+  },
+  "NJ": {
+   "name": "New Jersey",
+   "income": 107797,
+   "netWorth": 84860,
+   "cash": 12000,
+   "retirement": 140000
+  },
+  "NM": {
+   "name": "New Mexico",
+   "income": 70342,
+   "netWorth": 85380,
+   "cash": 5000,
+   "retirement": null
+  },
+  "NY": {
+   "name": "New York",
+   "income": 89210,
+   "netWorth": 42910,
+   "cash": 8325,
+   "retirement": 77000
+  },
+  "NC": {
+   "name": "North Carolina",
+   "income": 77638,
+   "netWorth": 82810,
+   "cash": 12340,
+   "retirement": 83000
+  },
+  "ND": {
+   "name": "North Dakota",
+   "income": 81545,
+   "netWorth": null,
+   "cash": null,
+   "retirement": null
+  },
+  "OH": {
+   "name": "Ohio",
+   "income": 74804,
+   "netWorth": 42190,
+   "cash": 5800,
+   "retirement": 98200
+  },
+  "OK": {
+   "name": "Oklahoma",
+   "income": 68441,
+   "netWorth": 23670,
+   "cash": 5001,
+   "retirement": 36000
+  },
+  "OR": {
+   "name": "Oregon",
+   "income": 86953,
+   "netWorth": 66570,
+   "cash": 10000,
+   "retirement": 75100
+  },
+  "PA": {
+   "name": "Pennsylvania",
+   "income": 81473,
+   "netWorth": 88980,
+   "cash": 12100,
+   "retirement": 108400
+  },
+  "RI": {
+   "name": "Rhode Island",
+   "income": 91039,
+   "netWorth": null,
+   "cash": null,
+   "retirement": null
+  },
+  "SC": {
+   "name": "South Carolina",
+   "income": 73672,
+   "netWorth": 50020,
+   "cash": 9000,
+   "retirement": 55000
+  },
+  "SD": {
+   "name": "South Dakota",
+   "income": 80506,
+   "netWorth": null,
+   "cash": null,
+   "retirement": null
+  },
+  "TN": {
+   "name": "Tennessee",
+   "income": 75875,
+   "netWorth": 54370,
+   "cash": 6650,
+   "retirement": 80100
+  },
+  "TX": {
+   "name": "Texas",
+   "income": 82625,
+   "netWorth": 43000,
+   "cash": 7000,
+   "retirement": 70000
+  },
+  "UT": {
+   "name": "Utah",
+   "income": 99311,
+   "netWorth": 94060,
+   "cash": 16800,
+   "retirement": 55600
+  },
+  "VT": {
+   "name": "Vermont",
+   "income": 86018,
+   "netWorth": null,
+   "cash": null,
+   "retirement": null
+  },
+  "VA": {
+   "name": "Virginia",
+   "income": 99322,
+   "netWorth": 113100,
+   "cash": 12540,
+   "retirement": 97120
+  },
+  "WA": {
+   "name": "Washington",
+   "income": 101946,
+   "netWorth": 132500,
+   "cash": 22050,
+   "retirement": 124400
+  },
+  "WV": {
+   "name": "West Virginia",
+   "income": 61340,
+   "netWorth": 22580,
+   "cash": 2500,
+   "retirement": 47700
+  },
+  "WI": {
+   "name": "Wisconsin",
+   "income": 80213,
+   "netWorth": 108200,
+   "cash": 11200,
+   "retirement": 100000
+  },
+  "WY": {
+   "name": "Wyoming",
+   "income": 80894,
+   "netWorth": null,
+   "cash": null,
+   "retirement": null
+  }
+ }
+}

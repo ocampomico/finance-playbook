@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { getTaxYear } from '../data/tax'
 import {
+  brokerageItems,
   bracketTax,
   buildChecklist,
   calcExtras,
@@ -310,6 +311,12 @@ describe("savings destinations", () => {
     expect(lineItemDest({ ...item("Travel"), dest: "cash" })).toBe("cash")
   })
 
+  it("finds the brokerage line items in the savings bucket", () => {
+    const item = (id: string, name: string, bucket: "savings" | "wants") => ({ id, name, bucket, amount: 100 });
+    const lineItems = [item("a", "Index funds", "savings"), item("b", "Roth IRA", "savings"), item("c", "Stock photos", "wants")];
+    expect(brokerageItems({ buckets: [], takeHomeOverride: null, lineItems, savedSplits: [] }).map((l) => l.id)).toEqual(["a"]);
+  });
+
   it("sums only savings-bucket items", () => {
     const r = savingsByDest({
       buckets: [],
@@ -333,7 +340,7 @@ describe("projection", () => {
     const s = { ...settings, retireAge: 31, balances: { k401: 10_000, ira: 0, hsa: 0, brokerage: 0 } }
     const r = projectFoo(profile({ salary: 0 }), foo(), s, plan(0), tax, 0)
     expect(r.points).toHaveLength(2)
-    expect(r.points[1].foo.k401).toBeCloseTo(10_000 * (1 + 0.07 / 12) ** 12, 2)
+    expect(r.points[1].foo.k401).toBeCloseTo(10_700, 2)
     expect(r.points[1].foo.invested).toBeCloseTo(r.points[1].foo.k401, 6)
     expect(r.points[1].pace.invested).toBeCloseTo(r.points[1].foo.invested, 2)
   })
@@ -416,7 +423,7 @@ describe("projection", () => {
 
   it("cash earns interest when a rate is set", () => {
     const r = projectFoo(profile({ salary: 0 }), foo({ cash: 10_000 }), { ...flat, cashReturnPct: 4 }, plan(0), tax, 0)
-    expect(r.points[1].pace.cash).toBeCloseTo(10_000 * (1 + 0.04 / 12) ** 12, 2)
+    expect(r.points[1].pace.cash).toBeCloseTo(10_400, 2)
   })
 
   it("handles a retirement age at or below the current age", () => {

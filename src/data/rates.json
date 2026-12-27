@@ -1,0 +1,14 @@
+{
+  "personalSaving": {
+    "asOf": "2026-11-01",
+    "value": 4.2
+  },
+  "inflation": {
+    "asOf": "2026-11-01",
+    "value": 3.68
+  },
+  "savingsAccount": {
+    "asOf": "2026-12-01",
+    "value": 0.43
+  }
+}
