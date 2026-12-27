@@ -82,7 +82,7 @@ export function Compare({ goTo }: { goTo: (tab: Tab) => void }) {
             label="Household income"
             prefix="$"
             value={settings.householdIncome ?? own}
-            hint={settings.householdIncome === null ? "From your paycheck. Add a partner's pay" : `Clear to use your paycheck: ${usd(own)}`}
+            hint={settings.householdIncome === null ? (profile.partner ? 'Both paychecks' : "From your paycheck. Add a partner's pay") : `Clear to use your ${profile.partner ? 'paychecks' : 'paycheck'}: ${usd(own)}`}
             onChange={(v) => setCompare({ householdIncome: v > 0 ? v : null })}
           />
         </Grid>

@@ -1,4 +1,4 @@
-import { hsaLimit, INVESTING_TARGET, iraLimit, rothLimit, STEP_TITLES } from './foo'
+import { hsaLimit, INVESTING_TARGET, iraLimit, partnerRothLimit, rothLimit, STEP_TITLES } from './foo'
 import { k401Limit } from './tax'
 import { PERIODS_PER_YEAR, type FooInputs, type Profile, type SavingsDest, type TaxYear } from './types'
 
@@ -17,6 +17,14 @@ export interface ProjectionSettings {
   retireAge: number
   /** Employer contribution as a percent of salary when you get the full match. */
   employerMatchPct: number
+  /** The same for a partner's employer. */
+  partnerMatchPct: number
+  /** Take income tax on 401(k) and traditional IRA withdrawals out of the balances shown. */
+  taxWithdrawals: boolean
+  /** Share of each withdrawal that goes to tax; null works it out from spending and the tax tables. */
+  withdrawalTaxPct: number | null
+  /** How much of today's IRA balance is traditional (pre-tax). */
+  traditionalIra: number
   /** Yearly spending in retirement, in today's dollars; null follows the budget. */
   fireSpending: number | null
   /** Yearly income that continues after you stop working, in today's dollars. */
@@ -33,6 +41,10 @@ export const DEFAULT_PROJECTION: ProjectionSettings = {
   inflationPct: 3,
   retireAge: 65,
   employerMatchPct: 0,
+  partnerMatchPct: 0,
+  taxWithdrawals: true,
+  withdrawalTaxPct: null,
+  traditionalIra: 0,
   fireSpending: null,
   fireIncome: 0,
   withdrawalPct: 4,
@@ -96,6 +108,8 @@ function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: Pro
 
   // Pay and the IRS income range both rise over time, so today's share of the limit is kept.
   const rothShare = foo.rothEligible ? rothLimit(profile, tax, householdIncome) / iraLimit(profile.age, tax) : 0
+  const { partner } = profile
+  const partnerRothShare = foo.rothEligible && partner ? partnerRothLimit(profile, tax, householdIncome) / iraLimit(partner.age, tax) : 0
 
   const acc: Record<InvestedAccount, number> = { ...s.balances }
   let cash = foo.cash
@@ -104,6 +118,8 @@ function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: Pro
   let k401Ytd = foo.k401Ytd
   let rothYtd = foo.rothYtd
   let hsaYtd = foo.hsaYtd
+  let partnerK401Ytd = partner?.k401Ytd ?? 0
+  let partnerRothYtd = partner?.rothYtd ?? 0
 
   const doneAt: (number | null)[] = Array(9).fill(null)
   const mark = (i: number, ok: boolean, m: number) => {
@@ -121,10 +137,11 @@ function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: Pro
   for (let m = 0; m < months; m++) {
     const year = Math.floor(m / 12)
     const calYear = Math.floor((startMonth + m) / 12)
-    if (m > 0 && (startMonth + m) % 12 === 0) k401Ytd = rothYtd = hsaYtd = 0
+    if (m > 0 && (startMonth + m) % 12 === 0) k401Ytd = rothYtd = hsaYtd = partnerK401Ytd = partnerRothYtd = 0
 
     const salaryFactor = growth ** year
     const monthlySalary = (profile.salary * salaryFactor) / 12
+    const partnerSalary = ((partner?.salary ?? 0) * salaryFactor) / 12
     const limitFactor = infl ** calYear
     const costFactor = infl ** year
 
@@ -140,7 +157,16 @@ function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: Pro
     const hsaCap = hsaLimit(foo.hsaCoverage, profile.age + year, tax) * limitFactor
     const hsaRoom = () => (foo.hsaCoverage === 'none' ? 0 : Math.max(0, hsaCap - hsaYtd))
     const rothCap = iraLimit(profile.age + year, tax) * limitFactor * rothShare
-    const rothRoom = () => Math.max(0, rothCap - rothYtd)
+    const partnerK401Room = () => (partner && partner.salary > 0 ? Math.max(0, k401Limit(partner.age + year, tax) * limitFactor - partnerK401Ytd) : 0)
+    const partnerRothCap = partner ? iraLimit(partner.age + year, tax) * limitFactor * partnerRothShare : 0
+    const rothRoom = () => Math.max(0, rothCap - rothYtd) + Math.max(0, partnerRothCap - partnerRothYtd)
+    /** Fills the user's Roth IRA, then the partner's. */
+    const addRoth = (amount: number) => {
+      const mine = Math.min(amount, Math.max(0, rothCap - rothYtd))
+      rothYtd += mine
+      partnerRothYtd += amount - mine
+      acc.ira += amount
+    }
 
     // Payroll contributions already in place.
     const k401Pay = Math.min((monthlySalary * profile.k401Pct) / 100, k401Room())
@@ -150,7 +176,11 @@ function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: Pro
     const hsaPay = foo.hsaCoverage === 'none' ? hsaWanted : Math.min(hsaWanted, hsaRoom())
     hsaYtd += hsaPay
     acc.hsa += hsaPay
-    let investedThisMonth = k401Pay + hsaPay
+    const partnerPay = Math.min((partnerSalary * (partner?.k401Pct ?? 0)) / 100, partnerK401Room())
+    partnerK401Ytd += partnerPay
+    acc.k401 += partnerPay
+    let investedThisMonth = k401Pay + hsaPay + partnerPay
+    let partnerMatchShare = partner && partner.matchPct > 0 ? Math.min(1, partner.k401Pct / partner.matchPct) : 0
     let matchShare = hasMatch ? Math.min(1, profile.k401Pct / foo.matchPct) : 0
 
     let left = 0
@@ -166,13 +196,11 @@ function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: Pro
     }
 
     if (mode === 'pace') {
-      acc.k401 += monthlySalary * (s.employerMatchPct / 100) * matchShare
+      acc.k401 += monthlySalary * (s.employerMatchPct / 100) * matchShare + partnerSalary * (s.partnerMatchPct / 100) * partnerMatchShare
       const c = plan.current
       // Each allocation keeps going where it goes today; anything over an account's limit spills into brokerage.
       left = c.roth * salaryFactor
-      const roth = take(rothRoom())
-      rothYtd += roth
-      acc.ira += roth
+      addRoth(take(rothRoom()))
       acc.brokerage += left
 
       left = c.hsa * salaryFactor
@@ -207,9 +235,17 @@ function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: Pro
       acc.k401 += extra
       investedThisMonth += extra
       matchShare = Math.min(1, (profile.k401Pct + (monthlySalary > 0 ? (extra / monthlySalary) * 100 : 0)) / foo.matchPct)
-      mark(1, matchShare >= 1 - 1e-9, m)
     }
-    acc.k401 += monthlySalary * (s.employerMatchPct / 100) * matchShare
+    if (partner && partner.matchPct > 0) {
+      const gap = (partnerSalary * Math.max(0, partner.matchPct - partner.k401Pct)) / 100
+      const extra = take(Math.min(gap, partnerK401Room()))
+      partnerK401Ytd += extra
+      acc.k401 += extra
+      investedThisMonth += extra
+      partnerMatchShare = Math.min(1, (partner.k401Pct + (partnerSalary > 0 ? (extra / partnerSalary) * 100 : 0)) / partner.matchPct)
+    }
+    mark(1, (!hasMatch || matchShare >= 1 - 1e-9) && (!partner?.matchPct || partnerMatchShare >= 1 - 1e-9), m)
+    acc.k401 += monthlySalary * (s.employerMatchPct / 100) * matchShare + partnerSalary * (s.partnerMatchPct / 100) * partnerMatchShare
 
     // 3. High-interest debt
     mark(2, payDebts(true), m)
@@ -221,25 +257,26 @@ function simulate(mode: 'foo' | 'pace', profile: Profile, foo: FooInputs, s: Pro
 
     // 5. Roth IRA and HSA
     const roth = take(rothRoom())
-    rothYtd += roth
-    acc.ira += roth
+    addRoth(roth)
     const hsa = take(hsaRoom())
     hsaYtd += hsa
     acc.hsa += hsa
     investedThisMonth += roth + hsa
-    const step5Applies = rothCap > 0 || foo.hsaCoverage !== 'none'
+    const step5Applies = rothCap + partnerRothCap > 0 || foo.hsaCoverage !== 'none'
     mark(4, step5Applies && rothRoom() <= EPS && hsaRoom() <= EPS, m)
 
     // 6 and 7. Employer plan, then taxable, until 25% of gross is invested.
-    const target = INVESTING_TARGET * monthlySalary
-    const planExtra = take(Math.min(target - investedThisMonth, k401Room()))
-    k401Ytd += planExtra
+    const target = INVESTING_TARGET * (monthlySalary + partnerSalary)
+    const planExtra = take(Math.min(target - investedThisMonth, k401Room() + partnerK401Room()))
+    const ownExtra = Math.min(planExtra, k401Room())
+    k401Ytd += ownExtra
+    partnerK401Ytd += planExtra - ownExtra
     acc.k401 += planExtra
     const taxable = take(target - investedThisMonth - planExtra)
     acc.brokerage += taxable
     investedThisMonth += planExtra + taxable
-    const atTarget = monthlySalary > 0 && investedThisMonth >= target - EPS
-    mark(5, atTarget || k401Room() <= EPS, m)
+    const atTarget = monthlySalary + partnerSalary > 0 && investedThisMonth >= target - EPS
+    mark(5, atTarget || k401Room() + partnerK401Room() <= EPS, m)
     mark(6, atTarget, m)
 
     // 8. Goals
@@ -285,10 +322,10 @@ export function projectFoo(
 
   const applicable = [
     true,
-    foo.hasMatch && foo.matchPct > 0,
+    (foo.hasMatch && foo.matchPct > 0) || Boolean(profile.partner?.matchPct),
     true,
     foo.monthlyExpenses > 0,
-    (foo.rothEligible && rothLimit(profile, tax, householdIncome) > 0) || foo.hsaCoverage !== 'none',
+    (foo.rothEligible && rothLimit(profile, tax, householdIncome) + partnerRothLimit(profile, tax, householdIncome) > 0) || foo.hsaCoverage !== 'none',
     true,
     true,
     !foo.skipGoals && foo.goals.some((g) => g.target > 0),

@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { getTaxYear, LATEST_TAX_YEAR } from './data/tax'
+import { getTaxYear, taxYearFor } from './data/tax'
 import {
   calcExtras,
+  calcPartnerTakeHome,
   calcTakeHome,
   brokerageItems,
   savingsByDest,
@@ -9,14 +10,18 @@ import {
   DEFAULT_PROJECTION,
   DEFAULT_TEMPLATE,
   evaluateFoo,
+  hydrateProgress,
   isValidIsoDate,
+  NO_PROGRESS,
   normalizeWithdrawalPct,
   splitBudget,
   todayIso,
   type BudgetPlan,
   type CompareSettings,
   type FooInputs,
+  type Partner,
   type PaydayRecord,
+  type Progress,
   type ProjectionSettings,
   type SavingsPlan,
   type Profile,
@@ -28,26 +33,35 @@ const STORAGE_KEY = 'finance-playbook:v1'
 export interface AppState {
   version: 1
   taxYear: number
+  /** Calendar year the app was last opened in, so January can start the year's contributions over. */
+  openedYear: number
   profile: Profile
   foo: FooInputs
   budget: BudgetPlan
   checklist: { template: TemplateItem[]; paydays: Record<string, PaydayRecord> }
   projection: ProjectionSettings
   compare: CompareSettings
+  progress: Progress
   /** ISO date the checklist balances were last edited. */
   balancesUpdatedAt: string | null
 }
 
+const thisYear = () => Number(todayIso().slice(0, 4))
+
+export const DEFAULT_PARTNER: Partner = { salary: 0, age: 30, k401Pct: 0, matchPct: 0, preTaxMonthly: 0, k401Ytd: 0, rothYtd: 0 }
+
 export function defaultState(): AppState {
   return {
     version: 1,
-    taxYear: LATEST_TAX_YEAR,
+    taxYear: taxYearFor(thisYear()),
+    openedYear: thisYear(),
     profile: {
       salary: 0,
       payFrequency: 'biweekly',
       nextPayDate: todayIso(),
       filingStatus: 'single',
       state: 'CA',
+      localTaxPct: 0,
       age: 30,
       k401Pct: 0,
       healthPremiumPerPaycheck: 0,
@@ -58,6 +72,7 @@ export function defaultState(): AppState {
       rsuAnnual: 0,
       esppPct: 0,
       esppDiscountPct: 15,
+      partner: null,
     },
     foo: {
       cash: 0,
@@ -90,6 +105,7 @@ export function defaultState(): AppState {
     checklist: { template: DEFAULT_TEMPLATE, paydays: {} },
     projection: DEFAULT_PROJECTION,
     compare: DEFAULT_COMPARE,
+    progress: NO_PROGRESS,
     balancesUpdatedAt: null,
   }
 }
@@ -140,7 +156,8 @@ function hydrateProjection(raw: unknown): ProjectionSettings {
   // Saves from before the FIRE target have neither field and pick up the defaults.
   const fireSpending = typeof rest.fireSpending === 'number' && rest.fireSpending >= 0 ? rest.fireSpending : null
   const fireIncome = typeof rest.fireIncome === 'number' && rest.fireIncome >= 0 ? rest.fireIncome : 0
-  return { ...DEFAULT_PROJECTION, ...rest, balances, fireSpending, fireIncome, withdrawalPct: normalizeWithdrawalPct(rest.withdrawalPct) }
+  const withdrawalTaxPct = typeof rest.withdrawalTaxPct === 'number' && rest.withdrawalTaxPct >= 0 ? rest.withdrawalTaxPct : null
+  return { ...DEFAULT_PROJECTION, ...rest, balances, fireSpending, fireIncome, withdrawalTaxPct, withdrawalPct: normalizeWithdrawalPct(rest.withdrawalPct) }
 }
 
 /** Saved payday lists keep their own copy of the text, so the tab's old name is swapped here. */
@@ -155,13 +172,22 @@ export function hydrate(raw: unknown): AppState {
   const r = raw as Partial<AppState>
   const profile = { ...d.profile, ...r.profile }
   if (!isValidIsoDate(profile.nextPayDate)) profile.nextPayDate = d.profile.nextPayDate
+  // Saves from before the app kept track of the year are dated by their balances.
+  const openedYear = typeof r.openedYear === 'number' ? r.openedYear : Number(r.balancesUpdatedAt?.slice?.(0, 4)) || d.openedYear
+  // A new calendar year moves the tax tables along, and the yearly contribution totals start over.
+  const newYear = openedYear < d.openedYear
+  const startOver = newYear ? { k401Ytd: 0, rothYtd: 0 } : {}
+  const partner = profile.partner && typeof profile.partner === 'object' ? { ...DEFAULT_PARTNER, ...profile.partner, ...startOver } : null
   return {
     version: 1,
-    taxYear: typeof r.taxYear === 'number' ? r.taxYear : d.taxYear,
-    profile: { ...profile, deductions: Array.isArray(profile.deductions) ? profile.deductions : [] },
+    taxYear: typeof r.taxYear === 'number' && !newYear ? r.taxYear : d.taxYear,
+    openedYear: d.openedYear,
+    profile: { ...profile, partner, deductions: Array.isArray(profile.deductions) ? profile.deductions : [] },
     foo: {
       ...d.foo,
       ...r.foo,
+      ...startOver,
+      ...(newYear && { hsaYtd: 0 }),
       debts: Array.isArray(r.foo?.debts) ? r.foo.debts : [],
       goals: Array.isArray(r.foo?.goals) ? r.foo.goals : [],
     },
@@ -181,6 +207,7 @@ export function hydrate(raw: unknown): AppState {
       state: typeof r.compare?.state === 'string' ? r.compare.state : null,
       householdIncome: typeof r.compare?.householdIncome === 'number' && r.compare.householdIncome > 0 ? r.compare.householdIncome : null,
     },
+    progress: hydrateProgress(r.progress),
     balancesUpdatedAt: typeof r.balancesUpdatedAt === 'string' ? r.balancesUpdatedAt : null,
   }
 }
@@ -200,6 +227,8 @@ interface Store {
   state: AppState
   update: (fn: Updater) => void
   setProfile: (patch: Partial<Profile>) => void
+  /** Patch the partner's numbers. */
+  setPartner: (patch: Partial<Partner>) => void
   /** Patch checklist inputs and stamp the "balances updated" date. */
   setFoo: (patch: Partial<FooInputs>) => void
   setBudget: (patch: Partial<BudgetPlan>) => void
@@ -228,6 +257,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       state,
       update,
       setProfile: (patch) => update((s) => ({ ...s, profile: { ...s.profile, ...patch } })),
+      setPartner: (patch) => update((s) => ({ ...s, profile: { ...s.profile, partner: { ...(s.profile.partner ?? DEFAULT_PARTNER), ...patch } } })),
       setFoo: (patch) => update((s) => ({ ...s, foo: { ...s.foo, ...patch }, balancesUpdatedAt: todayIso() })),
       setBudget: (patch) => update((s) => ({ ...s, budget: { ...s.budget, ...patch } })),
       setProjection: (patch) => update((s) => ({ ...s, projection: { ...s.projection, ...patch } })),
@@ -259,9 +289,14 @@ export function useDerived() {
   const { state } = useStore()
   return useMemo(() => {
     const tax = getTaxYear(state.taxYear)
-    const pay = calcTakeHome(state.profile, tax)
-    const extras = calcExtras(state.profile, tax)
-    const budget = splitBudget(state.budget, pay.net / 12)
+    // Planning a year that hasn't started: nothing has gone in yet.
+    const aheadOfYear = tax.year > thisYear()
+    const nothingYet = { k401Ytd: 0, rothYtd: 0 }
+    const profile = aheadOfYear && state.profile.partner ? { ...state.profile, partner: { ...state.profile.partner, ...nothingYet } } : state.profile
+    const pay = calcTakeHome(profile, tax)
+    const partnerPay = calcPartnerTakeHome(profile, tax)
+    const extras = calcExtras(profile, tax)
+    const budget = splitBudget(state.budget, (pay.net + (partnerPay?.net ?? 0)) / 12)
     // Savings line items, when tagged, are the source of truth for investing outside payroll.
     const itemized = savingsByDest(state.budget)
     const tagged = itemized.roth + itemized.brokerage + itemized.hsa + itemized.cash + itemized.debt
@@ -273,11 +308,12 @@ export function useDerived() {
     const budgetExpenses = Math.round(needs?.assigned || needs?.amount || 0)
     const fooInputs: FooInputs = {
       ...state.foo,
+      ...(aheadOfYear && { ...nothingYet, hsaYtd: 0 }),
       otherInvestingMonthly: savings.roth + savings.brokerage + savings.hsa,
       monthlyExpenses: state.foo.monthlyExpenses || budgetExpenses,
     }
     const householdIncome = state.compare.householdIncome ?? undefined
-    const foo = evaluateFoo(state.profile, fooInputs, tax, householdIncome)
+    const foo = evaluateFoo(profile, fooInputs, tax, householdIncome)
 
     // Savings line items drive the projection when they exist; otherwise fall back to the savings bucket.
     const bucketAmount = budget.buckets.find((b) => b.id === 'savings')?.amount ?? 0
@@ -286,11 +322,11 @@ export function useDerived() {
         ? { monthlySavings: savings.roth + savings.brokerage + savings.hsa + savings.cash + savings.debt, current: savings }
         : { monthlySavings: Math.max(bucketAmount, savings.brokerage), current: savings }
     // Take-home with pre-tax savings added back, and the share of it that gets saved.
-    const payrollSaving = pay.k401Annual + pay.hsaAnnual
+    const payrollSaving = pay.k401Annual + pay.hsaAnnual + (partnerPay?.k401Annual ?? 0)
     const available = budget.takeHome * 12 + payrollSaving
     const savingsRate = available > 0 ? Math.min(1, (plan.monthlySavings * 12 + payrollSaving) / available) : null
     const current = foo.steps.find((s) => s.n === foo.currentStep) ?? null
-    return { tax, pay, extras, foo, fooInputs, budget, savings, tagged, current, plan, savingsRate, budgetExpenses, householdIncome }
+    return { tax, aheadOfYear, profile, pay, partnerPay, extras, foo, fooInputs, budget, savings, tagged, current, plan, savingsRate, budgetExpenses, householdIncome }
   }, [state])
 }
 

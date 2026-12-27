@@ -35,7 +35,8 @@ export interface FederalTaxData extends DataMeta {
     socialSecurityWageBase: number
     medicareRate: number
     additionalMedicareRate: number
-    additionalMedicareThreshold: number
+    /** On combined wages for a joint return. */
+    additionalMedicareThreshold: ByStatus<number>
   }
 }
 
@@ -44,15 +45,35 @@ export interface StateTaxData extends DataMeta {
   name: string
   /** Whether payroll HSA contributions reduce state taxable income (false in CA). */
   hsaDeductible: boolean
+  /** Whether traditional 401(k) contributions reduce state taxable income (false in PA). */
+  k401Deductible: boolean
+  /** Whether health premiums and other pre-tax items do (false in NJ). */
+  healthDeductible: boolean
+  /** Whether 401(k) and IRA withdrawals in retirement are taxed. */
+  taxesRetirement: boolean
+  /** Standard deduction plus personal exemptions, for states that have them. */
   standardDeduction: ByStatus<number>
+  /** The part of the deduction that shrinks to nothing between two incomes. */
+  deductionPhaseOut?: { amount: ByStatus<number>; from: ByStatus<number>; to: ByStatus<number> }
   exemptionCredit: ByStatus<number>
+  creditPhaseOut?: { from: ByStatus<number>; to: ByStatus<number> }
+  /** Federal income tax that can be deducted: all of it, up to a cap, or a share set by income. */
+  federalTax?: { cap: ByStatus<number> | null; from?: ByStatus<number>; to?: ByStatus<number>; shares?: [number, number][] }
+  /** A different table for the whole income above a threshold (AR). */
+  highIncome?: { over: number; brackets: Bracket[] }
+  /** Fixed amount owed once taxable income passes a threshold (OH). */
+  flatTax?: { over: number; amount: number }
+  /** Takes back the benefit of the lower brackets above an income (NY). */
+  recapture?: { from: number; over: number }
+  /** What a city or county tax applies to, for states that have them. */
+  local?: { on: 'taxable' | 'wages'; hint: string }
   brackets: ByStatus<Bracket[]>
   surtax: { rate: number; over: number; label: string } | null
   sdi: { rate: number; wageBase: number | null; label: string } | null
 }
 
 export interface LimitsData extends DataMeta {
-  k401: { limit: number; catchUp: number; catchUpAge: number }
+  k401: { limit: number; catchUp: number; catchUpAge: number; superCatchUp: number; superCatchUpAges: [number, number] }
   hsa: { self: number; family: number; catchUp: number; catchUpAge: number }
   ira: { limit: number; catchUp: number; catchUpAge: number }
   rothPhaseOut: ByStatus<[number, number]>
@@ -74,14 +95,30 @@ export interface CustomDeduction {
   amountPerPaycheck: number
 }
 
+/** A second earner in the household. */
+export interface Partner {
+  /** Yearly pay before tax, including any bonus. */
+  salary: number
+  age: number
+  k401Pct: number
+  /** Contribution percent needed for their full match, 0 without one. */
+  matchPct: number
+  /** Health premiums, HSA, and other pre-tax payroll deductions, per month. */
+  preTaxMonthly: number
+  k401Ytd: number
+  rothYtd: number
+}
+
 export interface Profile {
   salary: number
   payFrequency: PayFrequency
   /** ISO date (YYYY-MM-DD) of any known pay date; anchors the pay schedule. */
   nextPayDate: string
   filingStatus: FilingStatus
-  /** State code with a table in the tax data, or 'none' for no state income tax. */
+  /** Two-letter code, or 'none'. States without an income tax have no table. */
   state: string
+  /** City or county income tax, as a percent. */
+  localTaxPct: number
   age: number
   /** Traditional 401(k) deferral as a percent of gross. */
   k401Pct: number
@@ -98,6 +135,7 @@ export interface Profile {
   esppPct: number
   /** ESPP purchase discount, typically 15. */
   esppDiscountPct: number
+  partner: Partner | null
 }
 
 // ---------- Take-home result ----------

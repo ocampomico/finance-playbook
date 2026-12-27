@@ -1,4 +1,4 @@
-import { STEP_STATUS_LABEL, csvFilename, iraLimit, k401Limit, paychecksThisYear, rothLimit, stepsCsv, todayIso, type Debt, type DebtKind, type Goal, type StepResult, type StepStatus } from '../engine'
+import { STEP_STATUS_LABEL, csvFilename, iraLimit, k401Limit, partnerRothLimit, paychecksThisYear, rothLimit, stepsCsv, todayIso, type Debt, type DebtKind, type Goal, type StepResult, type StepStatus } from '../engine'
 import { BrokerageField } from '../fields'
 import { newId, sampleState, useDerived, useStore } from '../state'
 import { Button, Card, Grid, Num, Progress, Select, Text, Toggle, downloadText, formatDate, usd } from '../ui'
@@ -64,13 +64,15 @@ const DEBT_KINDS: { value: DebtKind; label: string }[] = [
 ]
 
 export function Checklist({ goTo }: { goTo: (tab: 'pay') => void }) {
-  const { state, setFoo, setProfile, replace } = useStore()
-  const { foo: result, current, tax, pay, budgetExpenses, householdIncome } = useDerived()
+  const { state, setFoo, setProfile, setPartner, replace } = useStore()
+  const { foo: result, current, tax, aheadOfYear, pay, budgetExpenses, householdIncome } = useDerived()
   const { foo, profile } = state
+  const { partner } = profile
+  const partnerRothMax = partnerRothLimit(profile, tax, householdIncome)
   const rothMax = rothLimit(profile, tax, householdIncome)
   const rothFull = iraLimit(profile.age, tax)
   const paychecks = paychecksThisYear(profile.nextPayDate, profile.payFrequency, todayIso())
-  const canEstimate = paychecks > 0 && (pay.k401Annual > 0 || pay.hsaAnnual > 0)
+  const canEstimate = !aheadOfYear && paychecks > 0 && (pay.k401Annual > 0 || pay.hsaAnnual > 0)
   const estimateYtd = () =>
     setFoo({
       k401Ytd: Math.min(k401Limit(profile.age, tax), Math.round((pay.k401Annual / pay.periods) * paychecks)),
@@ -171,7 +173,7 @@ export function Checklist({ goTo }: { goTo: (tab: 'pay') => void }) {
         </Grid>
       </Card>
 
-      <Card title="Retirement and investing" aside={`Investing ${(result.investingRate * 100).toFixed(1)}% of gross`}>
+      <Card title="Retirement and investing" aside={`Investing ${(result.investingRate * 100).toFixed(1)}% of ${partner ? 'household ' : ''}gross`}>
         <div className="space-y-3">
           <Toggle label="My employer offers a match" checked={foo.hasMatch} onChange={(hasMatch) => setFoo({ hasMatch })} />
           <Grid>
@@ -179,14 +181,31 @@ export function Checklist({ goTo }: { goTo: (tab: 'pay') => void }) {
             {foo.hasMatch && (
               <Num label="Full match at" suffix="%" value={foo.matchPct} max={100} onChange={(matchPct) => setFoo({ matchPct })} />
             )}
-            <Num
-              label="401(k) this year"
-              prefix="$"
-              value={foo.k401Ytd}
-              hint={`Your ${tax.year} limit ${usd(k401Limit(profile.age, tax))}`}
-              onChange={(k401Ytd) => setFoo({ k401Ytd })}
-            />
+            {!aheadOfYear && (
+              <Num
+                label="401(k) this year"
+                prefix="$"
+                value={foo.k401Ytd}
+                hint={`Your ${tax.year} limit ${usd(k401Limit(profile.age, tax))}`}
+                onChange={(k401Ytd) => setFoo({ k401Ytd })}
+              />
+            )}
+            {!aheadOfYear && partner && (
+              <Num
+                label="Partner's 401(k) this year"
+                prefix="$"
+                value={partner.k401Ytd}
+                hint={`Their ${tax.year} limit ${usd(k401Limit(partner.age, tax))}`}
+                onChange={(k401Ytd) => setPartner({ k401Ytd })}
+              />
+            )}
           </Grid>
+          {aheadOfYear && (
+            <p className="text-sm text-muted">
+              Planning for {tax.year}, so every contribution starts at $0. The limits are {usd(k401Limit(profile.age, tax))} for your 401(k)
+              {foo.rothEligible && ` and ${usd(rothMax)} for your Roth IRA`}. Switch the tax year on the Paycheck tab.
+            </p>
+          )}
           {canEstimate && (
             <Button onClick={estimateYtd}>
               Fill in this year from {paychecks} {paychecks === 1 ? 'paycheck' : 'paychecks'}
@@ -201,18 +220,27 @@ export function Checklist({ goTo }: { goTo: (tab: 'pay') => void }) {
                   : rothMax > 0
                     ? `At your income the ${tax.year} limit drops to ${usd(rothMax)}.`
                     : `Your income is over the ${tax.year} limit for putting money straight into a Roth IRA, so it is left out of the checklist.`}
-                {profile.filingStatus === 'mfj' && householdIncome === undefined && ' Add your household income on the Compare tab to include a spouse.'}
+                {profile.filingStatus === 'mfj' && !partner && householdIncome === undefined && ' Add your partner on the Paycheck tab to include their income.'}
               </p>
             )}
           </div>
           <Grid>
-            {foo.rothEligible && (
+            {foo.rothEligible && !aheadOfYear && (
               <Num
                 label="Roth IRA this year"
                 prefix="$"
                 value={foo.rothYtd}
                 hint={`Your ${tax.year} limit ${usd(rothMax)}`}
                 onChange={(rothYtd) => setFoo({ rothYtd })}
+              />
+            )}
+            {foo.rothEligible && !aheadOfYear && partner && (
+              <Num
+                label="Partner's Roth IRA this year"
+                prefix="$"
+                value={partner.rothYtd}
+                hint={`Their ${tax.year} limit ${usd(partnerRothMax)}`}
+                onChange={(rothYtd) => setPartner({ rothYtd })}
               />
             )}
             <Select
@@ -226,7 +254,7 @@ export function Checklist({ goTo }: { goTo: (tab: 'pay') => void }) {
                 { value: 'family', label: 'Family' },
               ]}
             />
-            {foo.hsaCoverage !== 'none' && (
+            {foo.hsaCoverage !== 'none' && !aheadOfYear && (
               <Num
                 label="HSA this year"
                 prefix="$"

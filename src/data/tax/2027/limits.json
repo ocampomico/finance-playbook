@@ -1,0 +1,14 @@
+{
+  "asOf": "2026-12-26",
+  "status": "published",
+  "source": "IRS Notice 2026-66 (401(k) and IRA) and Rev. Proc. 2026-24 (HSA)",
+  "sourceUrl": "https://www.irs.gov/pub/irs-drop/n-26-66.pdf",
+  "k401": { "limit": 25500, "catchUp": 8500, "catchUpAge": 50, "superCatchUp": 11750, "superCatchUpAges": [60, 63] },
+  "hsa": { "self": 4500, "family": 9000, "catchUp": 1000, "catchUpAge": 55 },
+  "ira": { "limit": 7500, "catchUp": 1100, "catchUpAge": 50 },
+  "rothPhaseOut": {
+    "single": [158000, 173000],
+    "hoh": [158000, 173000],
+    "mfj": [250000, 260000]
+  }
+}

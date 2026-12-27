@@ -29,7 +29,7 @@ export interface Metric {
 
 const inBand = <T extends { from: number; to: number | null }>(bands: T[], age: number): T => bands.find((b) => b.to === null || age <= b.to) ?? bands[bands.length - 1]
 
-export const ownIncome = (p: Profile) => p.salary + p.bonusAnnual + p.rsuAnnual
+export const ownIncome = (p: Profile) => p.salary + p.bonusAnnual + p.rsuAnnual + (p.partner?.salary ?? 0)
 
 /** Everything entered except the home: accounts, cash, and goals, minus debt other than a mortgage. */
 export function netWorthWithoutHome(foo: FooInputs, balances: ProjectionSettings['balances']): number {

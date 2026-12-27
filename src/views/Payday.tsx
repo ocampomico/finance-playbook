@@ -26,14 +26,15 @@ const AMOUNT_OPTIONS: { value: AmountKey; label: string }[] = [
 
 export function Payday() {
   const { state, update } = useStore()
-  const { pay, budget, current } = useDerived()
+  const { pay, partnerPay, budget, current } = useDerived()
   const { profile, checklist } = state
   const today = todayIso()
   const cur = currentPayday(profile.nextPayDate, profile.payFrequency, today)
   const next = nextPayday(profile.nextPayDate, profile.payFrequency, today)
 
-  // Budget buckets are monthly; convert to a per-paycheck amount.
-  const perCheck = (monthly: number) => (monthly * 12) / pay.periods
+  // Budget buckets are monthly and cover the household. This is your part of them, per paycheck.
+  const mine = partnerPay ? pay.net / (pay.net + partnerPay.net) : 1
+  const perCheck = (monthly: number) => (monthly * 12 * mine) / pay.periods
   const bucket = (id: string) => perCheck(budget.buckets.find((b) => b.id === id)?.amount ?? 0)
   const items = buildChecklist(checklist.template, {
     amounts: {

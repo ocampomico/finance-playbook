@@ -1,20 +1,28 @@
 import { useMemo, useState, type CSSProperties, type PointerEvent } from 'react'
 import {
+  afterTaxPoints,
   budgetAnnualSpending,
   fireGap,
   fireNumber,
   fireTarget,
   PERIODS_PER_YEAR,
+  preTaxShare,
   projectFoo,
   realReturn,
   spendingMultiple,
   WITHDRAWAL_RATES,
+  withdrawalTaxRate,
   yearsToFire,
-  type Balances, type InvestedAccount, type ProjectionPoint, type StepForecast } from '../engine'
+  type Balances,
+  type InvestedAccount,
+  type ProjectionPoint,
+  type StepForecast,
+} from '../engine'
 import rates from '../data/rates.json'
 import { useChartMarker } from '../marker'
 import { useDerived, useStore } from '../state'
 import { Button, Card, Grid, Hero, Num, Select, Toggle, usd, usdCompact } from '../ui'
+import { ProgressCard } from './Progress'
 
 type Scenario = 'foo' | 'pace'
 type SeriesKey = 'netWorth' | InvestedAccount | 'cash'
@@ -33,6 +41,9 @@ const SERIES: { key: SeriesKey; label: string; color: string; width: number }[] 
   { key: 'cash', label: 'Cash', color: 'var(--series-4)', width: 2 },
   { key: 'hsa', label: 'HSA', color: 'var(--series-5)', width: 2 },
 ]
+
+/** How far below and above the expected return the weak and strong markets sit, in points a year. */
+const SPREAD = 2
 
 const W = 640
 const H = 300
@@ -60,6 +71,7 @@ function Chart({
   value,
   label,
   target,
+  band,
 }: {
   points: ProjectionPoint[]
   series: typeof SERIES
@@ -67,9 +79,11 @@ function Chart({
   label: string
   /** FIRE target per point, in the chart's units, and the index where net worth first reaches it. */
   target?: { values: number[]; hit: number | null }
+  /** Net worth in a weak and a strong market, shaded behind the lines. */
+  band?: { low: number[]; high: number[] }
 }) {
   const n = points.length
-  const { top, ticks } = niceMax(Math.max(...points.flatMap((p) => series.map((s) => value(p, s.key))), ...(target?.values ?? [])))
+  const { top, ticks } = niceMax(Math.max(...points.flatMap((p) => series.map((s) => value(p, s.key))), ...(target?.values ?? []), ...(band?.high ?? [])))
   const x = (i: number) => PAD.left + (n > 1 ? (i / (n - 1)) * (W - PAD.left - PAD.right) : 0)
   const y = (v: number) => H - PAD.bottom - (Math.min(top, Math.max(0, v)) / top) * (H - PAD.top - PAD.bottom)
   const path = (k: SeriesKey) => points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(value(p, k)).toFixed(1)}`).join('')
@@ -101,6 +115,16 @@ function Chart({
             </text>
           </g>
         ))}
+        {band && (
+          <path
+            d={`${band.high.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')}${band.low
+              .map((v, i) => `L${x(i).toFixed(1)},${y(v).toFixed(1)}`)
+              .reverse()
+              .join('')}Z`}
+            fill="var(--ink)"
+            opacity="0.08"
+          />
+        )}
         {points.map((p, i) =>
           p.age % everyN === 0 || i === n - 1 ? (
             <text key={p.age} x={x(i)} y={H - 8} textAnchor={i === n - 1 ? 'end' : 'middle'} fontSize="11" fill="var(--muted)" className="num">
@@ -117,7 +141,7 @@ function Chart({
               strokeWidth="1.5"
               strokeDasharray="5 4"
             />
-            <text x={W - PAD.right} y={y(target.values[n - 1]) - 6} textAnchor="end" fontSize="11" fill="var(--muted)" className="num">
+            <text x={PAD.left + 4} y={y(target.values[0]) - 6} fontSize="11" fill="var(--muted)" className="num">
               FIRE {usdCompact(target.values[n - 1])}
             </text>
           </g>
@@ -167,6 +191,14 @@ function Chart({
               <span className={`ml-auto pl-4 ${s.key === 'netWorth' ? 'font-semibold' : 'font-medium'}`}>{usd(value(h, s.key))}</span>
             </p>
           ))}
+          {band && (
+            <p className="flex items-center gap-2 whitespace-nowrap text-muted">
+              Range
+              <span className="ml-auto pl-4">
+                {usdCompact(band.low[at])} to {usdCompact(band.high[at])}
+              </span>
+            </p>
+          )}
           {target && (
             <p className="mt-1 flex items-center gap-2 border-t border-line pt-1 whitespace-nowrap text-muted">
               FIRE target
@@ -192,13 +224,30 @@ function when(step: StepForecast, age: number, retireAge: number): string {
 
 export function Projection() {
   const { state, setProjection, setFoo } = useStore()
-  const { tax, budget, pay, plan, tagged, savingsRate, householdIncome, fooInputs: foo } = useDerived()
-  const { profile, projection: s } = state
+  const { tax, profile, budget, pay, partnerPay, plan, tagged, savingsRate, householdIncome, fooInputs: foo } = useDerived()
+  const { projection: s } = state
   const [real, setReal] = useState(true)
   const [scenario, setScenario] = useState<Scenario>('foo')
 
+  const budgetSpending = Math.round(budgetAnnualSpending(budget))
+  const spending = s.fireSpending ?? budgetSpending
+  const gap = fireGap(spending, s.fireIncome)
+
   const result = useMemo(() => projectFoo(profile, foo, s, plan, tax, undefined, householdIncome), [profile, foo, s, plan, tax, householdIncome])
-  const { points } = result
+  const markets = useMemo(
+    () =>
+      [-SPREAD, SPREAD].map((d) => {
+        const settings = { ...s, annualReturnPct: Math.max(0, s.annualReturnPct + d) }
+        return { settings, points: projectFoo(profile, foo, settings, plan, tax, undefined, householdIncome).points }
+      }),
+    [profile, foo, s, plan, tax, householdIncome],
+  )
+  const autoTax = useMemo(
+    () => withdrawalTaxRate({ need: gap, otherIncome: s.fireIncome, preTaxShare: preTaxShare(result.points, scenario, s), status: profile.filingStatus, state: profile.state }, tax),
+    [gap, s, result.points, scenario, profile.filingStatus, profile.state, tax],
+  )
+  const withdrawalTax = s.taxWithdrawals ? (s.withdrawalTaxPct === null ? autoTax : s.withdrawalTaxPct / 100) : 0
+  const points = useMemo(() => afterTaxPoints(result.points, s, withdrawalTax), [result.points, s, withdrawalTax])
   const last = points[points.length - 1]
   const other: Scenario = scenario === 'foo' ? 'pace' : 'foo'
   const adj = (v: number, p: ProjectionPoint) => v / (real ? p.deflator : 1)
@@ -211,15 +260,18 @@ export function Projection() {
   const million = points.find((p) => value(p, 'netWorth') >= 1_000_000)?.age ?? null
   const name = SCENARIOS.find((x) => x.id === scenario)!.label
 
-  const budgetSpending = Math.round(budgetAnnualSpending(budget))
-  const spending = s.fireSpending ?? budgetSpending
-  const gap = fireGap(spending, s.fireIncome)
   const fire = fireTarget(points, scenario, gap, s.withdrawalPct)
   const rate = savingsRate ?? 0
   const returnAfterInflation = realReturn(s.annualReturnPct, s.inflationPct)
   const years = yearsToFire(rate, returnAfterInflation, s.withdrawalPct)
   const yearsSavingMore = yearsToFire(rate + 0.1, returnAfterInflation, s.withdrawalPct)
   const hit = fire.crossing
+  const range = [
+    { label: 'Weak', settings: markets[0].settings, points: afterTaxPoints(markets[0].points, markets[0].settings, withdrawalTax) },
+    { label: 'Expected', settings: s, points },
+    { label: 'Strong', settings: markets[1].settings, points: afterTaxPoints(markets[1].points, markets[1].settings, withdrawalTax) },
+  ].map((m) => ({ ...m, end: m.points[m.points.length - 1], fire: fireTarget(m.points, scenario, gap, s.withdrawalPct).crossing }))
+  const worth = (list: ProjectionPoint[]) => list.map((p) => value(p, 'netWorth'))
   const fireLine = fire.target > 0 ? { values: points.map((_, i) => (real ? fire.target : fire.nominalTargets[i])), hit: hit?.index ?? null } : undefined
   const fireSummary =
     fire.target <= 0
@@ -233,6 +285,12 @@ export function Projection() {
   const contributions: [string, number][] = [
     ['401(k), from your paycheck', pay.k401Annual / 12],
     ['Employer match', ((profile.salary / 12) * s.employerMatchPct * matchShare) / 100],
+    ...(profile.partner
+      ? ([
+          ["Partner's 401(k)", (partnerPay?.k401Annual ?? 0) / 12],
+          ["Partner's match", ((profile.partner.salary / 12) * s.partnerMatchPct * (profile.partner.matchPct > 0 ? Math.min(1, profile.partner.k401Pct / profile.partner.matchPct) : 0)) / 100],
+        ] as [string, number][])
+      : []),
     ['HSA, from your paycheck', (profile.hsaPerPaycheck * PERIODS_PER_YEAR[profile.payFrequency]) / 12],
     ['Roth IRA', plan.current.roth],
     ['HSA, direct', plan.current.hsa],
@@ -265,6 +323,7 @@ export function Projection() {
             {diff >= 0 ? 'more' : 'less'} than {scenario === 'foo' ? 'your current allocations' : 'following the checklist'} ({usdCompact(adj(last[other].netWorth, last))})
             {million !== null && ` · first $1M at age ${million}`}
           </p>
+          {withdrawalTax > 0 && <p className="mt-1 text-sm text-muted">After {Math.round(withdrawalTax * 100)}% income tax on 401(k) and traditional IRA withdrawals.</p>}
         </Hero>
 
         {profile.salary <= 0 && (
@@ -287,16 +346,64 @@ export function Projection() {
               value={value}
               label={`${name}: projected balances by age. Net worth reaches ${usdCompact(value(last, 'netWorth'))} at age ${last.age}.${fireSummary} Full figures are in the table below.`}
               target={fireLine}
+              band={{ low: worth(range[0].points), high: worth(range[2].points) }}
             />
+            <p className="mt-2 flex items-center gap-1.5 text-[13px] text-muted">
+              <span aria-hidden="true" className="inline-block h-2.5 w-3.5 shrink-0 rounded-xs bg-ink/10" />
+              Net worth between a weak and a strong market
+            </p>
             {fireLine && (
-              <p className="mt-2 flex items-center gap-1.5 text-[13px] text-muted">
+              <p className="mt-1 flex items-center gap-1.5 text-[13px] text-muted">
                 <span aria-hidden="true" className="inline-block w-3.5 shrink-0 border-t-[1.5px] border-dashed border-muted" />
                 FIRE target{!real && ', rising with inflation'}
               </p>
             )}
-            <Toggle label="Show in today's dollars" checked={real} onChange={setReal} />
+            <div className="mt-1 flex flex-wrap gap-x-6">
+              <Toggle label="Show in today's dollars" checked={real} onChange={setReal} />
+              <Toggle label="Take out income tax on withdrawals" checked={s.taxWithdrawals} onChange={(taxWithdrawals) => setProjection({ taxWithdrawals })} />
+            </div>
           </Card>
         )}
+
+        {points.length > 1 && (
+          <Card title="If markets do better or worse" aside={real ? "Today's dollars" : 'Future dollars'}>
+            <table className="num w-full text-right text-sm">
+              <thead className="text-[13px] text-muted">
+                <tr className="border-b border-line">
+                  <th scope="col" className="py-2 text-left font-medium">
+                    Market
+                  </th>
+                  <th scope="col" className="py-2 pl-2 font-medium">
+                    Per year
+                  </th>
+                  <th scope="col" className="py-2 pl-2 font-medium">
+                    At age {last.age}
+                  </th>
+                  {fire.target > 0 && (
+                    <th scope="col" className="py-2 pl-2 font-medium">
+                      FIRE
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {range.map((m) => (
+                  <tr key={m.label} className={m.label === 'Expected' ? 'font-semibold' : ''}>
+                    <th scope="row" className={`py-2 text-left ${m.label === 'Expected' ? 'font-semibold' : 'font-normal'}`}>
+                      {m.label}
+                    </th>
+                    <td className="py-2 pl-2">{+m.settings.annualReturnPct.toFixed(2)}%</td>
+                    <td className="py-2 pl-2">{usdCompact(value(m.end, 'netWorth'))}</td>
+                    {fire.target > 0 && <td className="py-2 pl-2">{m.fire ? `Age ${m.fire.age}` : `After ${last.age}`}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-3 text-xs text-muted">Two points a year below and above your {s.annualReturnPct}%. Real years swing far more than this, so treat it as a range, not a floor and a ceiling.</p>
+          </Card>
+        )}
+
+        <ProgressCard yearly={result.points.map((p) => Math.round(p.foo.netWorth))} current={result.points[0].foo} />
 
         <Card title="FIRE target" aside={name}>
           <Grid>
@@ -369,7 +476,9 @@ export function Projection() {
             </p>
           )}
           <p className="mt-3 text-xs text-muted">
-            An estimate from your inputs: spending minus other income, divided by the withdrawal rate, then compared with projected net worth in today's dollars through age {last.age}.
+            An estimate from your inputs: spending minus other income, divided by the withdrawal rate, then compared with projected net worth in today's dollars through age {last.age}
+            {withdrawalTax > 0 ? ', after income tax on withdrawals' : ''}.
+            {hit && hit.age < 59.5 && ' Before 59½, most 401(k) and IRA withdrawals carry a 10% penalty unless you plan around it, for example with Roth conversions or brokerage money first.'}
           </p>
         </Card>
 
@@ -465,7 +574,7 @@ export function Projection() {
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-xs text-muted">Net worth is all accounts plus cash and goal savings, minus debt.</p>
+          <p className="mt-3 text-xs text-muted">Net worth is all accounts plus cash and goal savings, minus debt{withdrawalTax > 0 ? ', after income tax on withdrawals' : ''}.</p>
         </Card>
       </div>
 
@@ -474,10 +583,14 @@ export function Projection() {
           <Grid>
             <Num label="401(k)" prefix="$" value={s.balances.k401} onChange={(v) => setBalance('k401', v)} />
             <Num label="IRA" prefix="$" value={s.balances.ira} hint="Roth and traditional" onChange={(v) => setBalance('ira', v)} />
+            {s.balances.ira > 0 && (
+              <Num label="Traditional part" prefix="$" value={Math.min(s.traditionalIra, s.balances.ira)} hint="Of that IRA, not taxed yet" onChange={(traditionalIra) => setProjection({ traditionalIra })} />
+            )}
             <Num label="Brokerage" prefix="$" value={s.balances.brokerage} onChange={(v) => setBalance('brokerage', v)} />
             <Num label="Cash" prefix="$" value={foo.cash} hint="Same as on Annual checklist" onChange={(cash) => setFoo({ cash })} />
             <Num label="HSA" prefix="$" value={s.balances.hsa} onChange={(v) => setBalance('hsa', v)} />
           </Grid>
+          {profile.partner && <p className="mt-3 text-xs text-muted">Add your partner's accounts to each total.</p>}
         </Card>
 
         <Card title="What goes in each month" aside={tagged > 0 ? 'From your budget' : 'No savings line items yet'}>
@@ -513,7 +626,34 @@ export function Projection() {
               hint="Of salary, at full match"
               onChange={(employerMatchPct) => setProjection({ employerMatchPct })}
             />
+            {profile.partner && profile.partner.matchPct > 0 && (
+              <Num
+                label="Partner's match"
+                suffix="%"
+                value={s.partnerMatchPct}
+                max={100}
+                hint="Of their salary, at full match"
+                onChange={(partnerMatchPct) => setProjection({ partnerMatchPct })}
+              />
+            )}
+            {s.taxWithdrawals && (
+              <Num
+                label="Tax on withdrawals"
+                suffix="%"
+                value={s.withdrawalTaxPct ?? +(autoTax * 100).toFixed(1)}
+                max={60}
+                hint={s.withdrawalTaxPct === null ? 'Worked out from your retirement spending' : `Clear to work it out: ${(autoTax * 100).toFixed(1)}%`}
+                onChange={(v) => setProjection({ withdrawalTaxPct: v > 0 ? v : null })}
+              />
+            )}
           </Grid>
+          {s.taxWithdrawals && (
+            <p className="mt-3 text-xs text-muted">
+              Your 401(k) is counted as traditional, so income tax comes out when you use it. Roth money isn't taxed again. Brokerage gains and HSA money are left untaxed here: at most retirement incomes the federal rate on long-term gains is 0%, and HSA
+              withdrawals for medical bills are tax-free. Uses {tax.year} tables for {tax.states[profile.state]?.name ?? 'a state without income tax'} and leaves out Social Security.
+              {profile.partner && ' Your partner is assumed to work until the same year as you.'}
+            </p>
+          )}
         </Card>
 
         <Card title="When each step is complete" aside="Following the checklist">
@@ -552,7 +692,7 @@ export function Projection() {
               Investments return a constant {s.annualReturnPct}% a year; cash earns {s.cashReturnPct}%. Real markets vary and can lose money.
             </li>
             <li>Contributions grow with salary. Limits, expenses, and the deductible rise with inflation.</li>
-            <li>Bonus, RSUs, and ESPP are not added to contributions. Taxes on withdrawals, and the tax savings from extra pre-tax contributions, are ignored.</li>
+            <li>Bonus, RSUs, and ESPP are not added to contributions, and the tax savings from extra pre-tax contributions are ignored.</li>
             <li>A hypothetical illustration, not a prediction or investment advice.</li>
           </ul>
         </details>
