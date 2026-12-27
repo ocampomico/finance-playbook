@@ -2,8 +2,8 @@
   "code": "CA",
   "name": "California",
   "asOf": "2026-11-15",
-  "status": "estimated",
-  "source": "ESTIMATE: FTB publishes the full 2026 schedule in late December 2026. Brackets and standard deduction here are the 2025 FTB schedule indexed by 3.4% (the factor implied by the FTB-confirmed 2026 first bracket of $11,456 and $158 exemption credit). SDI rate is the published EDD 2026 rate. Replace with the official schedule when available.",
+  "status": "published",
+  "source": "Franchise Tax Board 2026 tax rate schedules, standard deduction, and exemption credits (Tax News, October 2026). EDD 2026 State Disability Insurance rate.",
   "sourceUrl": "https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/2026/10.html",
   "hsaDeductible": false,
   "standardDeduction": { "single": 5900, "mfj": 11800, "hoh": 11800 },
@@ -38,7 +38,7 @@
       { "rate": 0.06, "upTo": 86654 },
       { "rate": 0.08, "upTo": 102356 },
       { "rate": 0.093, "upTo": 522385 },
-      { "rate": 0.103, "upTo": 626863 },
+      { "rate": 0.103, "upTo": 626864 },
       { "rate": 0.113, "upTo": 1044771 },
       { "rate": 0.123, "upTo": null }
     ]

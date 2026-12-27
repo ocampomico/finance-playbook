@@ -37,6 +37,8 @@ const profile: Profile = {
   rsuAnnual: 0,
   esppPct: 0,
   esppDiscountPct: 15,
+  localTaxPct: 0,
+  partner: null,
 }
 
 const foo: FooInputs = {

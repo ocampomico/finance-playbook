@@ -1,8 +1,10 @@
 import { k401Limit } from './tax'
 import {
   PERIODS_PER_YEAR,
+  type FilingStatus,
   type FooInputs,
   type FooResult,
+  type Partner,
   type Profile,
   type StepAmounts,
   type StepResult,
@@ -54,12 +56,29 @@ export function iraLimit(age: number, tax: TaxYear): number {
  * here is pay minus 401(k) and payroll HSA, a close stand-in for the figure on a tax return.
  */
 export function rothLimit(profile: Profile, tax: TaxYear, householdIncome?: number): number {
-  const full = iraLimit(profile.age, tax)
-  const [lo, hi] = tax.limits.rothPhaseOut[profile.filingStatus]
-  const pay = profile.salary + profile.bonusAnnual + profile.rsuAnnual
-  const gross = profile.filingStatus === 'mfj' ? Math.max(pay, householdIncome ?? 0) : pay
-  const k401 = Math.min((profile.salary * profile.k401Pct) / 100, k401Limit(profile.age, tax))
-  const income = gross - k401 - profile.hsaPerPaycheck * PERIODS_PER_YEAR[profile.payFrequency]
+  const joint = profile.filingStatus === 'mfj'
+  const partner = joint ? profile.partner : null
+  const pay = profile.salary + profile.bonusAnnual + profile.rsuAnnual + (partner?.salary ?? 0)
+  const gross = joint ? Math.max(pay, householdIncome ?? 0) : pay
+  const preTax = payrollK401(profile, tax) + profile.hsaPerPaycheck * PERIODS_PER_YEAR[profile.payFrequency] + (partner ? partnerK401(partner, tax) : 0)
+  return rothLimitAt(gross - preTax, profile.age, profile.filingStatus, tax)
+}
+
+/** The same limit for a partner: one income range together on a joint return, their own otherwise. */
+export function partnerRothLimit(profile: Profile, tax: TaxYear, householdIncome?: number): number {
+  const { partner } = profile
+  if (!partner) return 0
+  if (profile.filingStatus === 'mfj') return rothLimit({ ...profile, age: partner.age }, tax, householdIncome)
+  return rothLimitAt(partner.salary - partnerK401(partner, tax), partner.age, 'single', tax)
+}
+
+/** Yearly 401(k) contribution from regular pay, up to the limit. */
+export const payrollK401 = (p: Profile, tax: TaxYear) => Math.min((p.salary * p.k401Pct) / 100, k401Limit(p.age, tax))
+export const partnerK401 = (p: Partner, tax: TaxYear) => Math.min((p.salary * p.k401Pct) / 100, k401Limit(p.age, tax))
+
+function rothLimitAt(income: number, age: number, status: FilingStatus, tax: TaxYear): number {
+  const full = iraLimit(age, tax)
+  const [lo, hi] = tax.limits.rothPhaseOut[status]
   if (income <= lo) return full
   if (income >= hi) return 0
   return Math.max(200, Math.ceil(((full * (hi - income)) / (hi - lo)) / 10) * 10)
@@ -73,11 +92,15 @@ export function hsaLimit(coverage: FooInputs['hsaCoverage'], age: number, tax: T
 
 /** Share of gross income invested per year (401(k) + payroll HSA + other investing). */
 export function investingRate(profile: Profile, foo: FooInputs, tax: TaxYear): number {
-  if (profile.salary <= 0) return 0
-  const k401 = Math.min((profile.salary * profile.k401Pct) / 100, k401Limit(profile.age, tax))
+  const gross = householdSalary(profile)
+  if (gross <= 0) return 0
+  const k401 = payrollK401(profile, tax) + (profile.partner ? partnerK401(profile.partner, tax) : 0)
   const hsa = profile.hsaPerPaycheck * PERIODS_PER_YEAR[profile.payFrequency]
-  return (k401 + hsa + foo.otherInvestingMonthly * 12) / profile.salary
+  return (k401 + hsa + foo.otherInvestingMonthly * 12) / gross
 }
+
+/** Base pay of everyone in the household. */
+export const householdSalary = (profile: Profile) => profile.salary + (profile.partner?.salary ?? 0)
 
 /**
  * Check the nine steps against the user's numbers. Each step reports
@@ -85,6 +108,8 @@ export function investingRate(profile: Profile, foo: FooInputs, tax: TaxYear): n
  */
 export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear, householdIncome?: number): FooResult {
   const periods = PERIODS_PER_YEAR[profile.payFrequency]
+  const { partner } = profile
+  const salary = householdSalary(profile)
   const rate = investingRate(profile, foo, tax)
   const steps: StepResult[] = []
   const push = (s: Omit<StepResult, 'status'> & { status?: StepStatus }) =>
@@ -112,21 +137,23 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear, hous
 
   // 2. Get the full employer match
   {
-    const na = !foo.hasMatch || foo.matchPct <= 0
-    const p = na ? 0 : profile.k401Pct / foo.matchPct
-    const gapPct = Math.max(0, foo.matchPct - profile.k401Pct)
+    const plans = [
+      ...(foo.hasMatch && foo.matchPct > 0 ? [{ who: 'Raise your', pct: profile.k401Pct, need: foo.matchPct, perCheck: profile.salary / 100 / periods, unit: 'per paycheck' }] : []),
+      ...(partner && partner.matchPct > 0 ? [{ who: "Raise your partner's", pct: partner.k401Pct, need: partner.matchPct, perCheck: partner.salary / 100 / 12, unit: 'a month' }] : []),
+    ]
+    const na = plans.length === 0
+    const short = plans.find((x) => x.pct < x.need)
     push({
       n: 2,
       title: STEP_TITLES[1],
       explain: 'Contribute enough to your employer plan to get the full match. It is an instant return on your money.',
-      progress: p,
+      progress: na ? 0 : sum(plans.map((x) => clamp01(x.pct / x.need))) / plans.length,
       status: na ? 'na' : undefined,
-      detail: na ? 'No employer match' : `Contributing ${pct(profile.k401Pct)} of ${pct(foo.matchPct)} needed`,
-      action:
-        na || p >= 1
-          ? null
-          : `Raise your 401(k) contribution from ${pct(profile.k401Pct)} to ${pct(foo.matchPct)} (about ${usd((profile.salary * gapPct) / 100 / periods)} more per paycheck).`,
-      amounts: na ? undefined : amounts('pct', Math.min(profile.k401Pct, foo.matchPct), foo.matchPct),
+      detail: na ? 'No employer match' : `Contributing ${plans.map((x) => `${pct(x.pct)} of ${pct(x.need)}`).join(' and ')} needed`,
+      action: short
+        ? `${short.who} 401(k) contribution from ${pct(short.pct)} to ${pct(short.need)} (about ${usd(short.perCheck * (short.need - short.pct))} more ${short.unit}).`
+        : null,
+      amounts: na ? undefined : amounts('pct', sum(plans.map((x) => Math.min(x.pct, x.need))), sum(plans.map((x) => x.need))),
     })
   }
 
@@ -176,12 +203,15 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear, hous
   {
     const rothTarget = foo.rothEligible ? rothLimit(profile, tax, householdIncome) : 0
     const hsaTarget = hsaLimit(foo.hsaCoverage, profile.age, tax)
-    const target = rothTarget + hsaTarget
+    const partnerRoth = foo.rothEligible ? partnerRothLimit(profile, tax, householdIncome) : 0
+    const target = rothTarget + partnerRoth + hsaTarget
     const rothGap = Math.max(0, rothTarget - foo.rothYtd)
+    const partnerGap = Math.max(0, partnerRoth - (partner?.rothYtd ?? 0))
     const hsaGap = Math.max(0, hsaTarget - foo.hsaYtd)
-    const funded = rothTarget - rothGap + (hsaTarget - hsaGap)
+    const funded = target - rothGap - partnerGap - hsaGap
     const parts = [
       rothGap > 0 ? `${usd(rothGap)} to your Roth IRA` : '',
+      partnerGap > 0 ? `${usd(partnerGap)} to your partner's` : '',
       hsaGap > 0 ? `${usd(hsaGap)} to your HSA` : '',
     ].filter(Boolean)
     const [lo, hi] = tax.limits.rothPhaseOut[profile.filingStatus]
@@ -203,33 +233,36 @@ export function evaluateFoo(profile: Profile, foo: FooInputs, tax: TaxYear, hous
 
   // 6. Max out your 401(k)
   {
-    const limit = k401Limit(profile.age, tax)
-    const gap = Math.max(0, limit - foo.k401Ytd)
+    const mine = k401Limit(profile.age, tax)
+    const theirs = partner && partner.salary > 0 ? k401Limit(partner.age, tax) : 0
+    const limit = mine + theirs
+    const saved = Math.min(foo.k401Ytd, mine) + Math.min(partner?.k401Ytd ?? 0, theirs)
+    const gap = limit - saved
     const byRate = rate >= INVESTING_TARGET
     push({
       n: 6,
       title: STEP_TITLES[5],
       explain: 'Raise 401(k)/403(b)/457 contributions toward the annual limit, or until you invest 25% of gross income.',
-      progress: byRate ? 1 : foo.k401Ytd / limit,
+      progress: byRate ? 1 : saved / limit,
       detail: byRate
         ? `Investing ${pct(rate * 100)} of gross, at or above the 25% target`
-        : `${usd(Math.min(foo.k401Ytd, limit))} of ${usd(limit)} for ${tax.year}`,
-      action: byRate || gap <= 0 ? null : `Contribute ${usd(gap)} more to your employer plan to reach the ${tax.year} limit of ${usd(limit)}.`,
-      amounts: amounts('usd', Math.min(foo.k401Ytd, limit), limit),
+        : `${usd(saved)} of ${usd(limit)} for ${tax.year}${theirs ? ', both plans' : ''}`,
+      action: byRate || gap <= 0 ? null : `Contribute ${usd(gap)} more to your employer ${theirs ? 'plans' : 'plan'} to reach the ${tax.year} limit of ${usd(limit)}${theirs ? ' together' : ''}.`,
+      amounts: amounts('usd', saved, limit),
     })
   }
 
   // 7. Invest 25% of your income
   {
-    const gapMonthly = Math.max(0, ((INVESTING_TARGET - rate) * profile.salary) / 12)
+    const gapMonthly = Math.max(0, ((INVESTING_TARGET - rate) * salary) / 12)
     push({
       n: 7,
       title: STEP_TITLES[6],
       explain: 'Put 25% or more of your gross income into investments, counting every account.',
       progress: rate / INVESTING_TARGET,
-      detail: profile.salary > 0 ? `Investing ${pct(rate * 100)} of gross (target 25%)` : 'Enter your salary',
-      action: profile.salary > 0 && rate < INVESTING_TARGET ? `Invest ${usd(gapMonthly)} more per month to reach 25% of gross income.` : null,
-      amounts: profile.salary > 0 ? amounts('pct', rate * 100, INVESTING_TARGET * 100) : undefined,
+      detail: salary > 0 ? `Investing ${pct(rate * 100)} of gross (target 25%)` : 'Enter your salary',
+      action: salary > 0 && rate < INVESTING_TARGET ? `Invest ${usd(gapMonthly)} more per month to reach 25% of gross income.` : null,
+      amounts: salary > 0 ? amounts('pct', rate * 100, INVESTING_TARGET * 100) : undefined,
     })
   }
 

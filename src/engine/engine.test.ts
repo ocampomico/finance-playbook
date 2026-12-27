@@ -40,6 +40,8 @@ const profile = (over: Partial<Profile> = {}): Profile => ({
   rsuAnnual: 0,
   esppPct: 0,
   esppDiscountPct: 15,
+  localTaxPct: 0,
+  partner: null,
   ...over,
 })
 
@@ -99,8 +101,8 @@ describe('take-home calculator (2026 reference cases)', () => {
     expect(line(r, 'federal')).toBeCloseTo(30_234, 2)
     // Wages above the $184,500 base pay no Social Security.
     expect(line(r, 'ss')).toBeCloseTo(11_439, 2)
-    // 1.45% of $242,200 plus 0.9% above $200,000.
-    expect(line(r, 'medicare')).toBeCloseTo(3_891.7, 2)
+    // 1.45% of $242,200. The extra 0.9% starts at $250,000 on a joint return.
+    expect(line(r, 'medicare')).toBeCloseTo(3_511.9, 2)
     // California taxes HSA contributions: 250,000 - 24,500 - 5,200 - 11,800.
     expect(r.stateTaxable).toBe(208_500)
   })

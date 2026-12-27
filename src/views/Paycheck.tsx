@@ -1,5 +1,6 @@
+import { NO_INCOME_TAX, TAX_YEARS } from '../data/tax'
 import type { CustomDeduction, FilingStatus, PayFrequency, PayLine } from '../engine'
-import { newId, useDerived, useStore } from '../state'
+import { DEFAULT_PARTNER, newId, useDerived, useStore } from '../state'
 import { Button, Card, DateField, Grid, Num, Select, Text, Toggle, pct, usd } from '../ui'
 
 const KIND_LABEL: Record<PayLine['kind'], string> = {
@@ -25,16 +26,21 @@ function Row({ label, annual, periods, strong, minus }: { label: string; annual:
 }
 
 export function Paycheck({ goTo }: { goTo: (tab: 'checklist') => void }) {
-  const { state, setProfile } = useStore()
-  const { pay, tax, extras } = useDerived()
+  const { state, update, setProfile, setPartner } = useStore()
+  const { pay, partnerPay, tax, extras } = useDerived()
   const hasExtras = extras.bonus.gross > 0 || extras.rsu.gross > 0 || extras.espp.contribution > 0
   const p = state.profile
+  const { partner } = p
+  const local = tax.states[p.state]?.local
+  const states = [...Object.values(tax.states).map((s) => [s.code, s.name]), ...Object.entries(NO_INCOME_TAX).map(([code, name]) => [code, `${name} (no income tax)`])]
+    .map(([value, label]) => ({ value, label }))
+    .sort((a, b) => a.label.localeCompare(b.label))
 
   const patchDeduction = (id: string, patch: Partial<CustomDeduction>) =>
     setProfile({ deductions: p.deductions.map((d) => (d.id === id ? { ...d, ...patch } : d)) })
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+    <div className="grid gap-4 *:min-w-0 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-start">
       <section className="rounded-xl border border-line bg-card p-5 sm:p-6 lg:col-start-2 lg:row-start-1" aria-live="polite">
         <p className="text-xs font-medium tracking-wider text-muted uppercase">Estimated take-home · tax year {pay.taxYear}</p>
         <p className="num mt-2 text-5xl font-semibold tracking-tighter">
@@ -44,6 +50,18 @@ export function Paycheck({ goTo }: { goTo: (tab: 'checklist') => void }) {
         <p className="num mt-2 text-sm text-muted">
           {usd(pay.net / 12)} per month · {usd(pay.net)} per year
         </p>
+        {partnerPay && (
+          <dl className="num mt-4 grid grid-cols-2 gap-3 border-t border-line pt-3 text-sm">
+            <div>
+              <dt className="text-[13px] text-muted">Partner, per month</dt>
+              <dd className="text-lg font-semibold">{usd(partnerPay.net / 12)}</dd>
+            </div>
+            <div>
+              <dt className="text-[13px] text-muted">Household, per month</dt>
+              <dd className="text-lg font-semibold">{usd((pay.net + partnerPay.net) / 12)}</dd>
+            </div>
+          </dl>
+        )}
       </section>
 
       <div className="space-y-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
@@ -76,13 +94,44 @@ export function Paycheck({ goTo }: { goTo: (tab: 'checklist') => void }) {
             label="State"
             value={p.state}
             onChange={(state) => setProfile({ state })}
-            options={[
-              ...Object.values(tax.states).map((s) => ({ value: s.code, label: s.name })),
-              { value: 'none', label: 'No state income tax' },
-            ]}
+            options={[...states, { value: 'none', label: 'No state income tax' }]}
           />
+          {local && <Num label="City or county tax" suffix="%" value={p.localTaxPct} max={10} hint={local.hint} onChange={(localTaxPct) => setProfile({ localTaxPct })} />}
           <Num label="Age" value={p.age} max={120} hint="For catch-up limits" onChange={(age) => setProfile({ age })} />
+          <Select
+            label="Tax year"
+            value={String(tax.year)}
+            onChange={(y) => update((s) => ({ ...s, taxYear: Number(y) }))}
+            options={Object.keys(TAX_YEARS).map((y) => ({ value: y, label: y }))}
+          />
         </Grid>
+      </Card>
+
+      <Card title="Partner's income" aside="Optional">
+        {partner ? (
+          <>
+            <Grid>
+              <Num label="Partner's salary" prefix="$" value={partner.salary} hint="Per year, with any bonus" onChange={(salary) => setPartner({ salary })} />
+              <Num label="Partner's 401(k)" suffix="%" value={partner.k401Pct} max={100} hint={partnerPay?.k401Capped ? `Capped at the ${tax.year} limit` : 'Traditional, pre-tax'} onChange={(k401Pct) => setPartner({ k401Pct })} />
+              <Num label="Full match at" suffix="%" value={partner.matchPct} max={100} hint="0 without a match" onChange={(matchPct) => setPartner({ matchPct })} />
+              <Num label="Other pre-tax" prefix="$" value={partner.preTaxMonthly} hint="Health, HSA, FSA per month" onChange={(preTaxMonthly) => setPartner({ preTaxMonthly })} />
+              <Num label="Partner's age" value={partner.age} max={120} onChange={(age) => setPartner({ age })} />
+            </Grid>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+              <p className="text-sm text-muted">
+                {p.filingStatus === 'mfj' ? 'Taxed together on one return.' : 'Taxed separately, each as single. Pick married filing jointly above if you file together.'}
+              </p>
+              <Button variant="ghost" onClick={() => setProfile({ partner: null })}>
+                Remove partner
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button onClick={() => setProfile({ partner: { ...DEFAULT_PARTNER, age: p.age } })}>+ Add a partner</Button>
+            <p className="text-sm text-muted">Counts both paychecks in the budget, checklist, and projection.</p>
+          </div>
+        )}
       </Card>
 
       <Card title="Deductions">
@@ -137,7 +186,7 @@ export function Paycheck({ goTo }: { goTo: (tab: 'checklist') => void }) {
       </div>
 
       <div className="space-y-4 lg:col-start-2 lg:row-start-2">
-      <Card title="Breakdown" aside="Estimate">
+      <Card title={partnerPay ? 'Your paycheck' : 'Breakdown'} aside="Estimate">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>

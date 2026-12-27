@@ -38,6 +38,6 @@
     "socialSecurityWageBase": 184500,
     "medicareRate": 0.0145,
     "additionalMedicareRate": 0.009,
-    "additionalMedicareThreshold": 200000
+    "additionalMedicareThreshold": { "single": 200000, "mfj": 250000, "hoh": 200000 }
   }
 }

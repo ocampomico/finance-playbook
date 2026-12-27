@@ -44,7 +44,7 @@ export function Data() {
 
   const sources = [
     { name: 'Federal income tax and FICA', d: tax.federal },
-    ...Object.values(tax.states).map((s) => ({ name: `${s.name} income tax and SDI`, d: s })),
+    ...(state.profile.state in tax.states ? [{ name: `${tax.states[state.profile.state].name} income tax`, d: tax.states[state.profile.state] }] : []),
     { name: 'Contribution limits', d: tax.limits },
   ]
 

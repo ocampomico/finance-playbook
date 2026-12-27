@@ -1,0 +1,7 @@
+{
+  "asOf": "2026-12-26",
+  "status": "estimated",
+  "source": "The 2027 disability insurance rate is published. Brackets, standard deduction, and credits are the 2026 ones until the Franchise Tax Board indexes them in fall 2027, so the tax shown is a little high.",
+  "sourceUrl": "https://edd.ca.gov/en/payroll_taxes/tax-rated-employers/",
+  "sdi": { "rate": 0.014, "wageBase": null, "label": "CA SDI" }
+}
